@@ -1,4 +1,4 @@
-"""Golden-file test: examples/lab.yml must still render exactly to examples/configs/."""
+"""Golden-file test: the examples must still render exactly to their golden copies."""
 import os
 import tempfile
 import unittest
@@ -11,13 +11,14 @@ EX = os.path.join(HERE, "..", "examples")
 
 
 class GoldenRender(unittest.TestCase):
-    def test_lab_example_matches_golden_files(self):
-        plans = model.plans(model.load(os.path.join(EX, "lab.yml")))
-        for name, rp in plans.items():
-            with open(os.path.join(EX, "configs", f"{name}-l2vpn.txt")) as f:
-                self.assertEqual(render_cli(rp).rstrip("\n"), f.read().rstrip("\n"), f"{name} CLI")
-            with open(os.path.join(EX, "configs", "netconf", f"{name}-l2vpn.xml")) as f:
-                self.assertEqual(render_xml(rp).rstrip("\n"), f.read().rstrip("\n"), f"{name} XML")
+    def test_examples_match_golden_files(self):
+        for yml, out in (("lab.yml", "configs"), ("elan-lab.yml", "elan-configs")):
+            plans = model.plans(model.load(os.path.join(EX, yml)))
+            for name, rp in plans.items():
+                with open(os.path.join(EX, out, f"{name}-l2vpn.txt")) as f:
+                    self.assertEqual(render_cli(rp).rstrip("\n"), f.read().rstrip("\n"), f"{yml} {name} CLI")
+                with open(os.path.join(EX, out, "netconf", f"{name}-l2vpn.xml")) as f:
+                    self.assertEqual(render_xml(rp).rstrip("\n"), f.read().rstrip("\n"), f"{yml} {name} XML")
 
     def test_template_validates(self):
         model.load(os.path.join(EX, "circuits.yml"))

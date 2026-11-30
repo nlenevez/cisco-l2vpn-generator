@@ -3,8 +3,9 @@
 Point-to-point L2VPN circuits on Cisco IOS-XR, described in one YAML file,
 rendered to CLI for review and deployed over NETCONF.
 
-Each circuit is either an LDP pseudowire (`l2vpn xconnect` over MPLS/LDP, with
-control word) or BGP EVPN-VPWS, selected per circuit with `transport`.
+Each circuit is an LDP pseudowire (`l2vpn xconnect` over MPLS/LDP, with
+control word), BGP EVPN-VPWS, or a multipoint BGP EVPN-ELAN, selected per
+circuit with `transport`.
 
 ## Install
 
@@ -55,7 +56,25 @@ Endpoints are `<router> <interface>[.<vlan>[.<inner vlan>]]`:
 A circuit is keyed by a number (`101`: p2p name `L2-101`, pw-id and EVPN AC
 IDs `101`) or by a reference such as `TA9302934` with an `id:` number (p2p name
 `TA9302934`, pw-id and AC IDs from `id:`). The id must be unique per router and
-never change once deployed; EVPN needs it to be 16777215 or less. `propagate_remote_status: true` under `defaults:` (or per circuit) adds
+never change once deployed; EVPN needs it to be 16777215 or less. Multipoint (EVPN-ELAN): `transport: elan` with a `members:` list instead of
+`src`/`dst`; `id:` is the ELAN's EVI (unique, 1-65534, not the point-to-point
+EVI). Each PE with a member gets a bridge domain in bridge group `XR-L2VPN` and
+`evpn evi <id>` / `advertise-mac`.
+
+```yaml
+  TA9400001:
+    id: 1100
+    description: Customer F
+    transport: elan
+    members:
+      - pe1 Hu0/0/0/1.300
+      - pe2 Hu0/0/0/1.300
+      - pe3 Te0/0/0/4.300
+```
+
+Interface descriptions are `<circuit name> - <description> [xr-l2vpn]`.
+
+`propagate_remote_status: true` under `defaults:` (or per circuit) adds
 `propagate remote-status` to port-mode ends. See
 [examples/circuits.yml](examples/circuits.yml) for all options.
 
@@ -78,14 +97,17 @@ or `--key`. Local state is kept in `./state`.
 
 ## Behaviour
 
-- Owns the xconnect group `XR-L2VPN` and interfaces tagged `[xr-l2vpn]` in
-  their description; both are replaced as a whole. Other configuration on those
+- Owns the xconnect group and bridge group `XR-L2VPN` and interfaces tagged
+  `[xr-l2vpn]` in their description; all are replaced as a whole. ELAN EVIs are
+  merged, and deleted only when the tool's own bridge domain stops using them. Other configuration on those
   interfaces is listed by `stage` and `apply` refuses unless `--remove-unmanaged`.
 - Creates `pw-class CW` with `control-word` on routers with LDP circuits.
   EVPN circuits use no pw-class.
 - `apply` only pushes what `stage` showed (checksum), reads the candidate back
   before committing, and is all-or-nothing across routers.
 - Interfaces of removed circuits are deleted only with `--prune`.
+- `rollback` with nothing pending restores the routers changed by the last
+  `apply`.
 
 ## Router requirements
 
@@ -102,7 +124,13 @@ between the PEs.
 ## Tested
 
 IOS-XR 26.3.1 (XRv9000): all circuit types in `examples/lab.yml` pass traffic,
-and the rendered CLI matches `show running-config`. Notes from testing:
+and the rendered CLI matches `show running-config`.
+
+EVPN-ELAN on XRd 26.3.1 (`examples/elan-lab.yml`; XRv9000 has no bridge
+domains): configuration, rendered CLI, EVPN routes and MAC learning verified;
+forwarding is not, as XRd does not forward L2VPN traffic.
+
+Notes from testing:
 
 - `cancel-commit` does not undo a persisted confirmed commit; pending changes
   are rolled back with the `roll-back-configuration-last` RPC instead.

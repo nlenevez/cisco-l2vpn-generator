@@ -3,7 +3,7 @@
     <interface-configuration nc:operation="replace">
       <active>act</active>
       <interface-name>GigabitEthernet0/0/0/1.101</interface-name>
-      <description>LDP same VLAN [xr-l2vpn]</description>
+      <description>L2-101 - LDP same VLAN [xr-l2vpn]</description>
       <interface-mode-non-physical>l2-transport</interface-mode-non-physical>
       <ethernet-service xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2-eth-infra-cfg">
         <encapsulation>
@@ -19,7 +19,7 @@
     <interface-configuration nc:operation="replace">
       <active>act</active>
       <interface-name>GigabitEthernet0/0/0/1.103</interface-name>
-      <description>LDP QinQ to single tag [xr-l2vpn]</description>
+      <description>L2-103 - LDP QinQ to single tag [xr-l2vpn]</description>
       <interface-mode-non-physical>l2-transport</interface-mode-non-physical>
       <ethernet-service xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2-eth-infra-cfg">
         <encapsulation>
@@ -35,7 +35,7 @@
     <interface-configuration nc:operation="replace">
       <active>act</active>
       <interface-name>GigabitEthernet0/0/0/1.202</interface-name>
-      <description>LDP VLAN 102 to 202 [xr-l2vpn]</description>
+      <description>L2-102 - LDP VLAN 102 to 202 [xr-l2vpn]</description>
       <interface-mode-non-physical>l2-transport</interface-mode-non-physical>
       <ethernet-service xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2-eth-infra-cfg">
         <encapsulation>
@@ -51,7 +51,7 @@
     <interface-configuration nc:operation="replace">
       <active>act</active>
       <interface-name>GigabitEthernet0/0/0/1.211</interface-name>
-      <description>EVPN VLAN 111 to 211 [xr-l2vpn]</description>
+      <description>L2-201 - EVPN VLAN 111 to 211 [xr-l2vpn]</description>
       <interface-mode-non-physical>l2-transport</interface-mode-non-physical>
       <ethernet-service xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2-eth-infra-cfg">
         <encapsulation>
@@ -67,7 +67,7 @@
     <interface-configuration nc:operation="replace">
       <active>act</active>
       <interface-name>GigabitEthernet0/0/0/2</interface-name>
-      <description>EVPN port to port [xr-l2vpn]</description>
+      <description>L2-202 - EVPN port to port [xr-l2vpn]</description>
       <l2-transport xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2vpn-cfg">
         <enabled/>
       </l2-transport>
@@ -75,7 +75,7 @@
     <interface-configuration nc:operation="replace">
       <active>act</active>
       <interface-name>GigabitEthernet0/0/0/3.120</interface-name>
-      <description>LDP untagged to VLAN 120 [xr-l2vpn]</description>
+      <description>L2-203 - LDP untagged to VLAN 120 [xr-l2vpn]</description>
       <interface-mode-non-physical>l2-transport</interface-mode-non-physical>
       <ethernet-service xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2-eth-infra-cfg">
         <encapsulation>
@@ -210,6 +210,11 @@
           </p2p-xconnects>
         </xconnect-group>
       </xconnect-groups>
+      <bridge-domain-groups>
+        <bridge-domain-group nc:operation="remove">
+          <name>XR-L2VPN</name>
+        </bridge-domain-group>
+      </bridge-domain-groups>
     </database>
   </l2vpn>
 </config>

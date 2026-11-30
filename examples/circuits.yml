@@ -1,4 +1,4 @@
-# xr-l2vpn circuits file: every point-to-point L2VPN circuit.
+# xr-l2vpn circuits file: every L2VPN circuit.
 #
 # ---------------------------------------------------------------------------
 # routers: every PE that terminates a circuit.
@@ -33,6 +33,7 @@ routers:
 #   description:  required - goes on both interfaces and the xconnect
 #   transport:    ldp   classic l2vpn xconnect pseudowire over MPLS/LDP
 #                 evpn  BGP EVPN-VPWS
+#                 elan  BGP EVPN-ELAN (multipoint): 'members:' instead of src/dst
 #   src / dst:    '<router> <interface>[.<vlan>[.<inner vlan>]]'
 #     pe1 Hu0/0/0/1          whole port (port mode, every frame)
 #     pe1 Hu0/0/0/1.100      VLAN 100 (sub-interface .100)
@@ -70,6 +71,14 @@ circuits:
     transport: ldp
     src: pe2 Hu0/0/0/1.400
     dst: pe3 Te0/0/0/4.400
+  TA9400001:
+    id: 1100              # elan: the id is the EVI (1-65534, one per ELAN)
+    description: Customer F multipoint
+    transport: elan       # EVPN-ELAN: a bridge domain on every PE with a member
+    members:              # two or more; several on one PE are bridged locally
+      - pe1 Hu0/0/0/1.300
+      - pe2 Hu0/0/0/1.300
+      - pe3 Te0/0/0/4.300
 
   # Rarely needed extras (all optional):
   # 3001:

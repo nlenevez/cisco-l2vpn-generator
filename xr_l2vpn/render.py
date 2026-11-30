@@ -17,7 +17,7 @@ REQUIRED_MODULES = ("Cisco-IOS-XR-ifmgr-cfg", "Cisco-IOS-XR-l2-eth-infra-cfg",
 OPTIONAL_MODULES = {"qos": "Cisco-IOS-XR-qos-ma-cfg"}
 
 
-def render_cli(rp: RouterPlan, prune=(), as_found=False) -> str:
+def render_cli(rp: RouterPlan, prune=(), as_found=False, drop_evis=()) -> str:
     out = [f"! xr-l2vpn: {rp.router.name} ({rp.router.loopback})"]
     for i in rp.interfaces:
         if i.tags:
@@ -51,6 +51,13 @@ def render_cli(rp: RouterPlan, prune=(), as_found=False) -> str:
             out.append("!")
     for name in prune:
         out.append(f"no interface {name}")
+    if rp.evis or drop_evis:
+        out.append("evpn")
+        for evi in rp.evis:
+            out += [f" evi {evi}", "  advertise-mac", "  !", " !"]
+        for evi in drop_evis:
+            out.append(f" no evi {evi}")
+        out.append("!")
     out.append("l2vpn")
     for pc in rp.cw_classes:
         out += [f" pw-class {pc}", "  encapsulation mpls", "   control-word", "  !", " !"]
@@ -72,6 +79,14 @@ def render_cli(rp: RouterPlan, prune=(), as_found=False) -> str:
         out.append(" !")
     elif not as_found:      # as_found: describing a device that simply has no group
         out.append(f" no xconnect group {rp.group}")
+    if rp.bds:
+        out.append(f" bridge group {rp.group}")
+        for bd in rp.bds:
+            out += [f"  bridge-domain {bd.name}", f"   description {bd.description}"]
+            for ifn in bd.interfaces:
+                out += [f"   interface {ifn}", "   !"]
+            out += [f"   evi {bd.evi}", "   !", "  !"]
+        out.append(" !")
     out.append("!")
     return "\n".join(out) + "\n"
 
@@ -164,7 +179,7 @@ def _evpn_xml(x):
 EVPN_XML = _evpn_xml
 
 
-def render_xml(rp: RouterPlan, prune=()) -> str:
+def render_xml(rp: RouterPlan, prune=(), drop_evis=()) -> str:
     """edit-config <config> for one router."""
     x = [f'<config xmlns:nc="{NS["nc"]}">',
          f'  <interface-configurations xmlns="{NS["ifmgr"]}">']
@@ -195,8 +210,45 @@ def render_xml(rp: RouterPlan, prune=()) -> str:
     else:
         x += ['        <xconnect-group nc:operation="remove">',
               f"          <name>{_e(rp.group)}</name>", "        </xconnect-group>"]
-    x += ["      </xconnect-groups>", "    </database>", "  </l2vpn>", "</config>"]
+    x += ["      </xconnect-groups>", "      <bridge-domain-groups>"]
+    if rp.bds:
+        x += ['        <bridge-domain-group nc:operation="replace">',
+              f"          <name>{_e(rp.group)}</name>", "          <bridge-domains>"]
+        for bd in rp.bds:
+            x += ["            <bridge-domain>", f"              <name>{_e(bd.name)}</name>",
+                  f"              <bridge-description>{_e(bd.description)}</bridge-description>",
+                  "              <bd-attachment-circuits>"]
+            for ifn in bd.interfaces:
+                x += ["                <bd-attachment-circuit>",
+                      f"                  <name>{_e(ifn)}</name>", "                </bd-attachment-circuit>"]
+            x += ["              </bd-attachment-circuits>", "              <bridge-domain-evis>",
+                  "                <bridge-domain-evi>", f"                  <vpn-id>{bd.evi}</vpn-id>",
+                  "                </bridge-domain-evi>", "              </bridge-domain-evis>",
+                  "            </bridge-domain>"]
+        x += ["          </bridge-domains>", "        </bridge-domain-group>"]
+    else:
+        x += ['        <bridge-domain-group nc:operation="remove">',
+              f"          <name>{_e(rp.group)}</name>", "        </bridge-domain-group>"]
+    x += ["      </bridge-domain-groups>", "    </database>", "  </l2vpn>"]
+    if rp.evis or drop_evis:
+        x += [f'  <evpn xmlns="{NS["l2vpn"]}">', "    <enable/>", "    <evpn-tables>",
+              "      <evpn-instances>"]
+        for evi in rp.evis:
+            x += ["        <evpn-instance>", *_evi_keys(evi),
+                  "          <evpn-instance-advertise-mac>", "            <enable/>",
+                  "          </evpn-instance-advertise-mac>", "        </evpn-instance>"]
+        for evi in drop_evis:
+            x += ['        <evpn-instance nc:operation="remove">', *_evi_keys(evi),
+                  "        </evpn-instance>"]
+        x += ["      </evpn-instances>", "    </evpn-tables>", "  </evpn>"]
+    x += ["</config>"]
     return "\n".join(x) + "\n"
+
+
+def _evi_keys(evi):
+    return [f"          <vpn-id>{evi}</vpn-id>",
+            "          <encapsulation>evpn-encapsulation-mpls</encapsulation>",
+            "          <side>evpn-side-regular</side>"]
 
 
 def needs_qos(rp: RouterPlan) -> bool:

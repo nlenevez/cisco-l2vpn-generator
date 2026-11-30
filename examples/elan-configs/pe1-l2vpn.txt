@@ -1,0 +1,65 @@
+! xr-l2vpn: pe1 (10.0.0.1)
+interface GigabitEthernet0/0/0/2.101 l2transport
+ description L2-101 - LDP p2p alongside ELAN [xr-l2vpn]
+ encapsulation dot1q 101 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/2.300 l2transport
+ description TA9400001 - ELAN three sites [xr-l2vpn]
+ encapsulation dot1q 300 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/2.400 l2transport
+ description TA9400002 - ELAN with two ports on pe1 [xr-l2vpn]
+ encapsulation dot1q 400 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/2.401 l2transport
+ description TA9400002 - ELAN with two ports on pe1 [xr-l2vpn]
+ encapsulation dot1q 401 exact
+ rewrite ingress tag pop 1 symmetric
+!
+evpn
+ evi 1100
+  advertise-mac
+  !
+ !
+ evi 1200
+  advertise-mac
+  !
+ !
+!
+l2vpn
+ pw-class CW
+  encapsulation mpls
+   control-word
+  !
+ !
+ xconnect group XR-L2VPN
+  p2p L2-101
+   interface GigabitEthernet0/0/0/2.101
+   neighbor ipv4 10.0.0.2 pw-id 101
+    pw-class CW
+   !
+   description LDP p2p alongside ELAN [xr-l2vpn]
+  !
+ !
+ bridge group XR-L2VPN
+  bridge-domain TA9400001
+   description ELAN three sites [xr-l2vpn]
+   interface GigabitEthernet0/0/0/2.300
+   !
+   evi 1100
+   !
+  !
+  bridge-domain TA9400002
+   description ELAN with two ports on pe1 [xr-l2vpn]
+   interface GigabitEthernet0/0/0/2.400
+   !
+   interface GigabitEthernet0/0/0/2.401
+   !
+   evi 1200
+   !
+  !
+ !
+!

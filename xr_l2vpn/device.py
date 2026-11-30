@@ -4,7 +4,7 @@ from __future__ import annotations
 import re
 from xml.etree import ElementTree as ET
 
-from .model import MANAGED_TAG, Iface, RouterPlan, XC
+from .model import BD, MANAGED_TAG, Iface, RouterPlan, XC
 from .render import NS, OPTIONAL_MODULES, REQUIRED_MODULES
 
 Q = {k: "{%s}" % v for k, v in NS.items()}
@@ -64,7 +64,10 @@ def scoped_filter(interface_names, group, pw_classes=()):
         f"<pseudowire-class><name>{n}</name></pseudowire-class>" for n in pw_classes)
         + "</pseudowire-classes>") if pw_classes else ""
     grp = (f'<l2vpn xmlns="{NS["l2vpn"]}"><database>{pwc}<xconnect-groups><xconnect-group>'
-           f"<name>{group}</name></xconnect-group></xconnect-groups></database></l2vpn>")
+           f"<name>{group}</name></xconnect-group></xconnect-groups>"
+           f"<bridge-domain-groups><bridge-domain-group><name>{group}</name>"
+           f"</bridge-domain-group></bridge-domain-groups></database></l2vpn>"
+           f'<evpn xmlns="{NS["l2vpn"]}"><evpn-tables><evpn-instances/></evpn-tables></evpn>')
     return f'<filter type="subtree">{ifs}{grp}</filter>'
 
 
@@ -134,7 +137,7 @@ def _t(el, path):
     return None if v is None else (v.text or "").strip()
 
 
-def parse(xml_text, router, group) -> RouterPlan:
+def parse(xml_text, router, group, evis=()) -> RouterPlan:
     """Device XML (interfaces + group) -> RouterPlan, so it can be rendered as"""
     rp = RouterPlan(router, group)
     root = ET.fromstring(xml_text)
@@ -187,6 +190,23 @@ def parse(xml_text, router, group) -> RouterPlan:
                 xc.target = int(_t(ev, L + "remote-acid"))
                 xc.source = int(_t(ev, L + "source-acid"))
             rp.xconnects.append(xc)
+    for g in root.iter(L + "bridge-domain-group"):
+        if _t(g, L + "name") != group:
+            continue
+        for b in g.iter(L + "bridge-domain"):
+            evi = _t(b, f"{L}bridge-domain-evis/{L}bridge-domain-evi/{L}vpn-id")
+            bd = BD(name=_t(b, L + "name"), description=_t(b, L + "bridge-description") or "",
+                    evi=int(evi) if evi else 0,
+                    interfaces=[_t(ac, L + "name") for ac in b.iter(L + "bd-attachment-circuit")])
+            bd.interfaces.sort(key=lambda n: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", n)])
+            rp.bds.append(bd)
+    wanted = set(evis) | {bd.evi for bd in rp.bds}
+    for ei in root.iter(L + "evpn-instance"):
+        vid = int(_t(ei, L + "vpn-id"))
+        if vid in wanted and ei.find(f"{L}evpn-instance-advertise-mac/{L}enable") is not None:
+            rp.evis.append(vid)
     rp.interfaces.sort(key=lambda i: [int(t) if t.isdigit() else t for t in re.split(r"(\d+)", i.name)])
     rp.xconnects.sort(key=lambda x: x.name)
+    rp.bds.sort(key=lambda b: b.name)
+    rp.evis = sorted(set(rp.evis))
     return rp

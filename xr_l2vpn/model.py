@@ -9,7 +9,7 @@ from typing import Optional
 import yaml
 
 MANAGED_TAG = "[xr-l2vpn]"
-TRANSPORTS = ("ldp", "evpn")
+TRANSPORTS = ("ldp", "evpn", "elan")
 IFACE_RE = re.compile(
     r"^(GigabitEthernet|TenGigE|TwentyFiveGigE|FortyGigE|FiftyGigE|HundredGigE|"
     r"TwoHundredGigE|FourHundredGigE|EightHundredGigE|Bundle-Ether)"
@@ -89,13 +89,17 @@ class Service:
     name: str
     description: str
     transport: str
-    a: Endpoint
-    b: Endpoint
+    a: Optional[Endpoint]               # p2p only
+    b: Optional[Endpoint]
     pw_class: Optional[str] = None      # ldp
     evi: Optional[int] = None           # evpn
     ac_id_a: Optional[int] = None       # evpn source on A / target on B
     ac_id_b: Optional[int] = None       # evpn source on B / target on A
     key: str = ""                       # the circuit key as written in the YAML
+    members: list = field(default_factory=list)   # elan only
+
+    def endpoints(self):
+        return self.members if self.transport == "elan" else [self.a, self.b]
 
 
 @dataclass
@@ -114,7 +118,8 @@ ENDPOINT_RE = re.compile(r"^\s*(\S+)\s+([A-Za-z-]+)(\d+(?:/\d+){0,4})((?:\.\d+){
 ENDPOINT_KEYS = {"router", "interface", "vlan", "outer_vlan", "inner_vlan", "subinterface",
                  "description", "policy_in", "policy_out", "propagate_remote_status", "mtu"}
 SERVICE_KEYS = {"id", "src", "dst", "description", "transport", "name", "mtu", "pw_class", "evi",
-                "ac_id_src", "ac_id_dst", "propagate_remote_status"}
+                "ac_id_src", "ac_id_dst", "propagate_remote_status", "members"}
+P2P_ONLY = ("src", "dst", "pw_class", "evi", "ac_id_src", "ac_id_dst", "propagate_remote_status")
 RENAMED = {"a": "src", "b": "dst", "ac_id_a": "ac_id_src", "ac_id_b": "ac_id_dst",
            "host": "mgmt", "services": "circuits"}
 ROUTER_KEYS = {"loopback", "mgmt", "port"}
@@ -256,7 +261,18 @@ def load(path) -> Model:
             problems.append(f"{where}: name must be 1-38 of [A-Za-z0-9_.:-] (no spaces)")
         transport = s.get("transport", defaults["transport"])
         if transport not in TRANSPORTS:
-            problems.append(f"{where}: transport {transport!r} must be ldp or evpn")
+            problems.append(f"{where}: transport {transport!r} must be ldp, evpn or elan")
+        if transport == "elan":
+            for k in P2P_ONLY:
+                if k in s:
+                    problems.append(f"{where}: '{k}:' does not apply to an elan circuit")
+            if "src" in s or "dst" in s:
+                problems.append(f"{where}: an elan lists its ports under 'members:', not src/dst")
+            if sid is not None and sid > 65534:
+                problems.append(f"{where}: id {sid} is the ELAN's EVI and must be 1-65534")
+        elif "members" in s:
+            problems.append(f"{where}: 'members:' is for transport: elan; "
+                            f"point-to-point circuits use src: and dst:")
         if not s.get("description"):
             problems.append(f"{where}: description is required (it goes on both "
                             f"interfaces and the xconnect)")
@@ -266,10 +282,21 @@ def load(path) -> Model:
             problems.append(f"{where}: propagate_remote_status must be true or false")
             prs = False
         eps = []
-        for side in ("src", "dst"):
-            if side not in s:
-                problems.append(f"{where}: missing {side}:")
-            ep = _endpoint(s.get(side), f"{where} {side}", problems)
+        if transport == "elan":
+            raw_members = s.get("members")
+            if not isinstance(raw_members, list) or len(raw_members) < 2:
+                problems.append(f"{where}: members: needs a list of at least two ports, "
+                                f"e.g.  - pe1 Gi0/0/0/1.300")
+                raw_members = raw_members if isinstance(raw_members, list) else []
+            sides = [(f"member {i + 1}", r) for i, r in enumerate(raw_members)]
+            prs = False
+        else:
+            sides = [(side, s.get(side)) for side in ("src", "dst")]
+            for side, raw in sides:
+                if raw is None:
+                    problems.append(f"{where}: missing {side}:")
+        for side, raw in sides:
+            ep = _endpoint(raw, f"{where} {side}", problems)
             ep.mtu = _int(ep.mtu if ep.mtu is not None else mtu, f"{where} {side} mtu",
                           problems, 64, 9600)
             if ep.router and ep.router not in routers:
@@ -292,6 +319,12 @@ def load(path) -> Model:
             if ep.subinterface is not None and ep.tags == 0:
                 problems.append(f"{where}.{side}: subinterface given without vlan/QinQ")
             eps.append(ep)
+        if transport == "elan":
+            svc = Service(id=sid or 0, key=str(key), name=name,
+                          description=str(s.get("description") or name),
+                          transport=transport, a=None, b=None, members=eps)
+            services.append(svc)
+            continue
         a, b = eps
         if a.router == b.router and a.router:
             problems.append(f"{where}: src and dst are on the same router; local switching is "
@@ -326,6 +359,8 @@ def validate(m: Model):
     parents = {}           # (router, parent) -> list of (service, tags)
     ldp_ids = {}           # (router, neighbor loopback, pw-id) -> service
     evpn_ids = {}          # (router, evi, local ac-id) -> service
+    vpws_evis = {s.evi for s in m.services if s.transport == "evpn"}
+    elan_evis = {}         # evi -> elan name
     for s in m.services:
         if s.id in seen_id:
             p.append(f"circuit id {s.id} used by both {seen_id[s.id]} and {s.name}")
@@ -333,7 +368,14 @@ def validate(m: Model):
         if s.name in seen_name:
             p.append(f"circuit name {s.name} is used twice")
         seen_name[s.name] = s.name
-        for ep in (s.a, s.b):
+        if s.transport == "elan":
+            if s.id in vpws_evis:
+                p.append(f"elan {s.name}: EVI {s.id} is already the EVI of point-to-point "
+                         f"EVPN circuits; give the ELAN another id")
+            if s.id in elan_evis:
+                p.append(f"elan {s.name}: EVI {s.id} is also used by {elan_evis[s.id]}")
+            elan_evis[s.id] = s.name
+        for ep in s.endpoints():
             k = (ep.router, ep.ifname)
             if k in ifaces:
                 p.append(f"{ep.router} {ep.ifname} is used by both {ifaces[k]} and {s.name}")
@@ -390,12 +432,22 @@ class XC:
 
 
 @dataclass
+class BD:
+    name: str
+    description: str
+    evi: int
+    interfaces: list = field(default_factory=list)
+
+
+@dataclass
 class RouterPlan:
     router: Router
     group: str
     interfaces: list = field(default_factory=list)
     xconnects: list = field(default_factory=list)
     cw_classes: list = field(default_factory=list)   # pw-classes kept with control-word
+    bds: list = field(default_factory=list)          # EVPN-ELAN bridge domains
+    evis: list = field(default_factory=list)         # 'evpn evi N / advertise-mac' for the bds
 
 
 def plans(m: Model, only=None) -> dict:
@@ -404,16 +456,20 @@ def plans(m: Model, only=None) -> dict:
     for s in m.services:
         if only is not None and s.id not in only:
             continue
+        if s.transport == "elan":
+            for ep in s.members:
+                rp = out[ep.router]
+                rp.interfaces.append(_iface(ep, s))
+                bd = next((b for b in rp.bds if b.name == s.name), None)
+                if bd is None:
+                    bd = BD(s.name, f"{s.description} {MANAGED_TAG}", s.id)
+                    rp.bds.append(bd)
+                bd.interfaces.append(ep.ifname)
+            continue
         for ep, other, src, tgt in ((s.a, s.b, s.ac_id_a, s.ac_id_b),
                                     (s.b, s.a, s.ac_id_b, s.ac_id_a)):
             rp = out[ep.router]
-            base = ep.description or f"{s.description}"
-            rp.interfaces.append(Iface(
-                name=ep.ifname, parent=ep.interface, tags=ep.tags, outer=ep.outer,
-                inner=ep.inner_vlan, description=f"{base} {MANAGED_TAG}",
-                mtu=ep.l2_mtu, mtu_owner=ep.mtu_owner,
-                policy_in=ep.policy_in, policy_out=ep.policy_out,
-                propagate_remote_status=ep.propagate_remote_status))
+            rp.interfaces.append(_iface(ep, s))
             xc = XC(name=s.name, description=f"{s.description} {MANAGED_TAG}",
                     interface=ep.ifname, transport=s.transport)
             if s.transport == "ldp":
@@ -427,7 +483,20 @@ def plans(m: Model, only=None) -> dict:
     for rp in out.values():
         rp.interfaces.sort(key=lambda i: _iface_key(i.name))
         rp.xconnects.sort(key=lambda x: x.name)
+        rp.bds.sort(key=lambda b: b.name)
+        for bd in rp.bds:
+            bd.interfaces.sort(key=_iface_key)
+        rp.evis = sorted({bd.evi for bd in rp.bds})
     return out
+
+
+def _iface(ep, s):
+    base = ep.description or f"{s.description}"
+    return Iface(name=ep.ifname, parent=ep.interface, tags=ep.tags, outer=ep.outer,
+                 inner=ep.inner_vlan, description=f"{s.name} - {base} {MANAGED_TAG}",
+                 mtu=ep.l2_mtu, mtu_owner=ep.mtu_owner,
+                 policy_in=ep.policy_in, policy_out=ep.policy_out,
+                 propagate_remote_status=ep.propagate_remote_status)
 
 
 def _iface_key(name):

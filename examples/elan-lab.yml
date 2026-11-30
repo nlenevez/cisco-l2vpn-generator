@@ -1,0 +1,38 @@
+routers:
+  pe1:
+    loopback: 10.0.0.1
+    mgmt: 10.99.21.2
+  pe2:
+    loopback: 10.0.0.2
+    mgmt: 10.99.22.2
+  pe3:
+    loopback: 10.0.0.3
+    mgmt: 10.99.23.2
+
+circuits:
+  TA9400001:
+    id: 1100
+    description: ELAN three sites
+    transport: elan
+    members:
+      - pe1 Gi0/0/0/2.300
+      - pe2 Gi0/0/0/2.300
+      - pe3 Gi0/0/0/2.300
+  TA9400002:
+    id: 1200
+    description: ELAN with two ports on pe1
+    transport: elan
+    members:
+      - pe1 Gi0/0/0/2.400
+      - pe1 Gi0/0/0/2.401
+      - pe2 Gi0/0/0/2.402
+  101:
+    description: LDP p2p alongside ELAN
+    transport: ldp
+    src: pe1 Gi0/0/0/2.101
+    dst: pe2 Gi0/0/0/2.101
+  201:
+    description: EVPN p2p alongside ELAN
+    transport: evpn
+    src: pe2 Gi0/0/0/2.201
+    dst: pe3 Gi0/0/0/2.201

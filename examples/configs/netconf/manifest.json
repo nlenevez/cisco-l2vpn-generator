@@ -1,7 +1,7 @@
 {
  "routers": {
-  "pe1": "df48686aa19c3f8da1790b880c3522aead675af4210de0e8c8fda5c9147ae4c9",
-  "pe2": "61a49eef1efd7ede2ee80dfcab01cab6fadd69e430cb6619bc461c43c6cb00fb"
+  "pe1": "4a0a95f23b9966f92d02a6ecfc1d3941d864efe1bca4f85a8ca7c29d5c586e3a",
+  "pe2": "da708d2e77ac71ea799056886b2009342fa6c9bc0754e926ba3181dbb3eda08a"
  },
  "yaml": "lab.yml"
 }

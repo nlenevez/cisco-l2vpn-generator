@@ -1,0 +1,8 @@
+{
+ "routers": {
+  "pe1": "1fe94ebd79b671bfe3473c26fb5aeb1e630c94448afc48c57471c83f7e158aec",
+  "pe2": "a395338cb202d664d76c964cb1d9e3347d8c94a39eb432dae5ff29b3e33f1e24",
+  "pe3": "d10e9e2491860d9c4755373b2473226c336bf76d0efcae6e438770418cf62eb0"
+ },
+ "yaml": "elan-lab.yml"
+}

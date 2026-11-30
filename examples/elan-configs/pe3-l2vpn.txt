@@ -1,0 +1,36 @@
+! xr-l2vpn: pe3 (10.0.0.3)
+interface GigabitEthernet0/0/0/2.201 l2transport
+ description L2-201 - EVPN p2p alongside ELAN [xr-l2vpn]
+ encapsulation dot1q 201 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/2.300 l2transport
+ description TA9400001 - ELAN three sites [xr-l2vpn]
+ encapsulation dot1q 300 exact
+ rewrite ingress tag pop 1 symmetric
+!
+evpn
+ evi 1100
+  advertise-mac
+  !
+ !
+!
+l2vpn
+ xconnect group XR-L2VPN
+  p2p L2-201
+   interface GigabitEthernet0/0/0/2.201
+   description EVPN p2p alongside ELAN [xr-l2vpn]
+   neighbor evpn evi 100 target 201 source 201
+   !
+  !
+ !
+ bridge group XR-L2VPN
+  bridge-domain TA9400001
+   description ELAN three sites [xr-l2vpn]
+   interface GigabitEthernet0/0/0/2.300
+   !
+   evi 1100
+   !
+  !
+ !
+!

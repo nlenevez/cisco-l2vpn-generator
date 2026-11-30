@@ -80,22 +80,24 @@ def _prepare(m, rp, a, log):
     prune = sorted(device.managed_interface_names(m) - desired) if a.prune else []
     scope = device.scoped_filter(desired | set(prune), rp.group, rp.cw_classes)
     current_xml = device.get_xml(m, "running", scope)
-    current = device.parse(current_xml, rp.router, rp.group)
+    current = device.parse(current_xml, rp.router, rp.group, rp.evis)
     unmanaged = device.unmanaged_leaves(current_xml)
-    xml = render_xml(rp, prune=prune)
+    drop_evis = sorted(set(current.evis) - set(rp.evis))
+    xml = render_xml(rp, prune=prune, drop_evis=drop_evis)
     m.edit_config(target="candidate", config=xml,
                   **({"error_option": "rollback-on-error"} if caps["rollback_on_error"] else {}))
     if caps["validate"]:
         m.validate(source="candidate")
     cand = device.parse(device.get_xml(m, "candidate",
                                        device.scoped_filter(desired, rp.group, rp.cw_classes)),
-                        rp.router, rp.group)
+                        rp.router, rp.group, rp.evis)
     mismatch = cli_diff(render_cli(cand), render_cli(rp), rp.router.name + " candidate")
     if mismatch:
         m.discard_changes()
         raise SystemExit(f"[{rp.router.name}] the device's candidate does not match the plan "
                          f"(model/YANG drift) - discarded. Difference:\n" + "\n".join(mismatch))
-    return render_cli(current, as_found=True), render_cli(rp, prune=prune), xml, prune, caps, unmanaged
+    return (render_cli(current, as_found=True), render_cli(rp, prune=prune, drop_evis=drop_evis),
+            xml, prune, caps, unmanaged, drop_evis)
 
 
 def _show_unmanaged(name, unmanaged):
@@ -118,7 +120,7 @@ def cmd_stage(a):
     for name in _routers(a, plans):
         rp = plans[name]
         with device.connect(rp.router, a.username, pw, a.key) as m:
-            cur, des, xml, prune, _, unmanaged = _prepare(m, rp, a, print)
+            cur, des, xml, prune, _, unmanaged, drop_evis = _prepare(m, rp, a, print)
             m.discard_changes()
         diff = cli_diff(cur, des, name)
         print(f"\n===== {name} ({rp.router.host}) =====")
@@ -131,6 +133,7 @@ def cmd_stage(a):
         if prune:
             print(f"  prune: {', '.join(prune)}")
         staged[name] = {"sha256": _sha(xml), "changed": bool(diff or unmanaged), "prune": prune,
+                        "drop_evis": drop_evis,
                         "unmanaged": unmanaged,
                         "yaml": os.path.abspath(a.yaml), "at": int(time.time())}
     _save(a, "staged.json", staged)
@@ -138,14 +141,15 @@ def cmd_stage(a):
           f"(candidate discarded). Next: xr-l2vpn apply")
 
 
-def _snapshot(m, a, name, rp, prune):
+def _snapshot(m, a, name, rp, prune, evis=()):
     scope_ifs = sorted({i.name for i in rp.interfaces} | set(prune))
+    scope_evis = sorted(set(rp.evis) | set(evis))
     xml = device.get_xml(m, "running", device.scoped_filter(scope_ifs, rp.group))
     os.makedirs(os.path.join(a.state, "snapshots"), exist_ok=True)
     path = os.path.join(a.state, "snapshots", f"{name}-{time.strftime('%Y%m%d-%H%M%S')}.xml")
     with open(path, "w") as f:
         f.write(xml)
-    return {"file": path, "interfaces": scope_ifs, "group": rp.group,
+    return {"file": path, "interfaces": scope_ifs, "group": rp.group, "evis": scope_evis,
             "host": rp.router.host, "port": rp.router.port}
 
 
@@ -173,6 +177,7 @@ def _push_confirmed(a, items, pw, verb):
         raise SystemExit(f"pending change already on {busy}: run `xr-l2vpn commit` or "
                          f"`xr-l2vpn rollback` first")
     done, sessions = {}, {}
+    run = time.strftime("%Y%m%d-%H%M%S")      # one id for every router in this push
     with contextlib.ExitStack() as stack:
         try:
             for name, rp, build in items:
@@ -183,10 +188,11 @@ def _push_confirmed(a, items, pw, verb):
                 _confirmed_commit(m, caps, a.confirm_timeout, token)
                 expect = render_cli(device.parse(device.get_xml(
                     m, "running", device.scoped_filter(snap["interfaces"], snap["group"])),
-                    rp.router, snap["group"]))
+                    rp.router, snap["group"], snap.get("evis", ())))
                 done[name] = {"persist": token, "at": int(time.time()),
                               "timeout": a.confirm_timeout, "snapshot": snap, "verb": verb,
-                              "host": rp.router.host, "port": rp.router.port, "expect": expect}
+                              "host": rp.router.host, "port": rp.router.port, "expect": expect,
+                              "run": run}
                 print(f"  [{name}] committed (confirmed) - auto-rollback in "
                       f"{a.confirm_timeout}s unless confirmed")
         except BaseException as e:
@@ -229,16 +235,17 @@ def cmd_apply(a):
         rp = plans[name]
         st = staged.get(name)
         prune = st["prune"] if st else []
-        if not st or st["sha256"] != _sha(render_xml(rp, prune=prune)):
+        drop = st.get("drop_evis", []) if st else []
+        if not st or st["sha256"] != _sha(render_xml(rp, prune=prune, drop_evis=drop)):
             raise SystemExit(f"[{name}] the YAML has changed since `stage` (or it was never "
                              f"staged). Run `xr-l2vpn stage` again and review the diff.")
         if not st["changed"] and not a.force:
             print(f"  [{name}] no change at stage time - skipped")
             continue
 
-        def build(m, rp=rp, name=name, prune=prune):
-            cur, des, xml, now_prune, caps, unmanaged = _prepare(m, rp, a, print)
-            if now_prune != prune:
+        def build(m, rp=rp, name=name, prune=prune, drop=drop):
+            cur, des, xml, now_prune, caps, unmanaged, now_drop = _prepare(m, rp, a, print)
+            if now_prune != prune or now_drop != drop:
                 m.discard_changes()
                 raise SystemExit(f"[{name}] managed interfaces on the device changed since "
                                  f"stage; run `xr-l2vpn stage` again")
@@ -247,7 +254,7 @@ def cmd_apply(a):
                 _show_unmanaged(name, unmanaged)
                 raise SystemExit(f"[{name}] refusing: the push would remove configuration "
                                  f"xr-l2vpn does not manage (listed above)")
-            return _snapshot(m, a, name, rp, prune), caps
+            return _snapshot(m, a, name, rp, prune, drop), caps
         items.append((name, rp, build))
     if not items:
         print("nothing to apply")
@@ -278,7 +285,7 @@ def cmd_commit(a):
             m.commit(persist_id=d["persist"])
         print(f"  [{name}] confirmed - change is permanent")
         if d["verb"] == "apply":
-            history.setdefault(name, []).append(d["snapshot"])
+            history.setdefault(name, []).append({**d["snapshot"], "run": d.get("run", "")})
         del pending[name]
     _save(a, "pending.json", pending)
     _save(a, "history.json", history)
@@ -310,6 +317,29 @@ def _restore_xml(snap):
     else:
         g = ET.SubElement(l2, L + "xconnect-group", {NC + "operation": "remove"})
         ET.SubElement(g, L + "name").text = snap["group"]
+    db = cfg.find(f"{L}l2vpn/{L}database")
+    bdgs = ET.SubElement(db, L + "bridge-domain-groups")
+    bdg = next((g for g in root.iter(L + "bridge-domain-group")
+                if g.findtext(L + "name") == snap["group"]), None)
+    if bdg is not None:
+        bdg.set(NC + "operation", "replace")
+        bdgs.append(bdg)
+    else:
+        g = ET.SubElement(bdgs, L + "bridge-domain-group", {NC + "operation": "remove"})
+        ET.SubElement(g, L + "name").text = snap["group"]
+    if snap.get("evis"):
+        had = {int(e.findtext(L + "vpn-id")): e for e in root.iter(L + "evpn-instance")}
+        insts = ET.SubElement(ET.SubElement(ET.SubElement(cfg, L + "evpn"), L + "evpn-tables"),
+                              L + "evpn-instances")
+        for evi in snap["evis"]:
+            if evi in had:
+                had[evi].set(NC + "operation", "replace")
+                insts.append(had[evi])
+            else:
+                e = ET.SubElement(insts, L + "evpn-instance", {NC + "operation": "remove"})
+                ET.SubElement(e, L + "vpn-id").text = str(evi)
+                ET.SubElement(e, L + "encapsulation").text = "evpn-encapsulation-mpls"
+                ET.SubElement(e, L + "side").text = "evpn-side-regular"
     ET.register_namespace("nc", NS["nc"])
     return ET.tostring(cfg, encoding="unicode")
 
@@ -334,15 +364,15 @@ def _rollback_pending(a, name, d, pw):
     router = model.Router(name, d["host"], "", d.get("port", 830))
     scope = device.scoped_filter(snap["interfaces"], snap["group"])
     with device.connect(router, a.username, pw, a.key) as m:
-        now = render_cli(device.parse(device.get_xml(m, "running", scope), router, snap["group"]))
+        now = render_cli(device.parse(device.get_xml(m, "running", scope), router, snap["group"], snap.get("evis", ())))
         if _body(now) != _body(d["expect"]):
             raise SystemExit(f"[{name}] the running configuration no longer matches what "
                              f"xr-l2vpn committed - refusing to roll back blindly. Check the "
                              f"router; the pending change still times out by itself.")
         m.dispatch(to_ele(ROLLBACK_LAST))
-        after = render_cli(device.parse(device.get_xml(m, "running", scope), router, snap["group"]))
+        after = render_cli(device.parse(device.get_xml(m, "running", scope), router, snap["group"], snap.get("evis", ())))
     with open(snap["file"]) as f:
-        before = render_cli(device.parse(f.read(), router, snap["group"]))
+        before = render_cli(device.parse(f.read(), router, snap["group"], snap.get("evis", ())))
     state = "restored" if _body(after) == _body(before) else "rolled back (differs from snapshot - check it)"
     print(f"  [{name}] pending {d['verb']} rolled back - previous configuration {state}")
 
@@ -363,7 +393,14 @@ def cmd_rollback(a):
         return
     history = _state(a, "history.json", {})
     m_ = model.load(a.yaml)
-    names = a.router or sorted(history)
+    if a.router:
+        names = a.router
+    else:
+        runs = {n: h[-1].get("run", "") for n, h in history.items() if h}
+        latest = max(runs.values(), default=None)
+        names = sorted(n for n, r in runs.items() if r == latest)
+        if names:
+            print(f"rolling back the last apply ({latest}): {', '.join(names)}")
     if not names:
         print("nothing pending and no snapshot history - nothing to roll back")
         return
@@ -382,8 +419,8 @@ def cmd_rollback(a):
             m.edit_config(target="candidate", config=_restore_xml(snap))
             if caps["validate"]:
                 m.validate(source="candidate")
-            cur = device.parse(device.get_xml(m, "running", scope), router, snap["group"])
-            new = device.parse(device.get_xml(m, "candidate", scope), router, snap["group"])
+            cur = device.parse(device.get_xml(m, "running", scope), router, snap["group"], snap.get("evis", ()))
+            new = device.parse(device.get_xml(m, "candidate", scope), router, snap["group"], snap.get("evis", ()))
             return caps, render_cli(cur), render_cli(new)
 
         with device.connect(router, a.username, pw, a.key) as m:
@@ -395,7 +432,7 @@ def cmd_rollback(a):
         def build(m, snap=snap, name=name, router=router, load_restore=load_restore):
             caps, _, _ = load_restore(m)
             rp = model.RouterPlan(router, snap["group"])
-            pre = _snapshot(m, a, name, rp, snap["interfaces"])
+            pre = _snapshot(m, a, name, rp, snap["interfaces"], snap.get("evis", ()))
             return pre, caps
         items.append((name, model.RouterPlan(router, snap["group"]), build))
     if not items:

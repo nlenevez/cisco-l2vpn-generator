@@ -1,31 +1,31 @@
 ! xr-l2vpn: pe1 (10.0.0.1)
 interface GigabitEthernet0/0/0/1.101 l2transport
- description LDP same VLAN [xr-l2vpn]
+ description L2-101 - LDP same VLAN [xr-l2vpn]
  encapsulation dot1q 101 exact
  rewrite ingress tag pop 1 symmetric
 !
 interface GigabitEthernet0/0/0/1.102 l2transport
- description LDP VLAN 102 to 202 [xr-l2vpn]
+ description L2-102 - LDP VLAN 102 to 202 [xr-l2vpn]
  encapsulation dot1q 102 exact
  rewrite ingress tag pop 1 symmetric
 !
 interface GigabitEthernet0/0/0/1.111 l2transport
- description EVPN VLAN 111 to 211 [xr-l2vpn]
+ description L2-201 - EVPN VLAN 111 to 211 [xr-l2vpn]
  encapsulation dot1q 111 exact
  rewrite ingress tag pop 1 symmetric
 !
 interface GigabitEthernet0/0/0/1.30031 l2transport
- description LDP QinQ to single tag [xr-l2vpn]
+ description L2-103 - LDP QinQ to single tag [xr-l2vpn]
  encapsulation dot1q 300 second-dot1q 31
  rewrite ingress tag pop 2 symmetric
 !
 interface GigabitEthernet0/0/0/2
- description EVPN port to port [xr-l2vpn]
+ description L2-202 - EVPN port to port [xr-l2vpn]
  l2transport
  !
 !
 interface GigabitEthernet0/0/0/3
- description LDP untagged to VLAN 120 [xr-l2vpn]
+ description L2-203 - LDP untagged to VLAN 120 [xr-l2vpn]
  l2transport
  !
 !

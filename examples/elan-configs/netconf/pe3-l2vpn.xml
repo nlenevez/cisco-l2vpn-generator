@@ -1,0 +1,100 @@
+<config xmlns:nc="urn:ietf:params:xml:ns:netconf:base:1.0">
+  <interface-configurations xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-ifmgr-cfg">
+    <interface-configuration nc:operation="replace">
+      <active>act</active>
+      <interface-name>GigabitEthernet0/0/0/2.201</interface-name>
+      <description>L2-201 - EVPN p2p alongside ELAN [xr-l2vpn]</description>
+      <interface-mode-non-physical>l2-transport</interface-mode-non-physical>
+      <ethernet-service xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2-eth-infra-cfg">
+        <encapsulation>
+          <outer-tag-type>match-dot1q</outer-tag-type>
+          <outer-range1-low>201</outer-range1-low>
+          <exact/>
+        </encapsulation>
+        <rewrite>
+          <rewrite-type>pop1</rewrite-type>
+        </rewrite>
+      </ethernet-service>
+    </interface-configuration>
+    <interface-configuration nc:operation="replace">
+      <active>act</active>
+      <interface-name>GigabitEthernet0/0/0/2.300</interface-name>
+      <description>TA9400001 - ELAN three sites [xr-l2vpn]</description>
+      <interface-mode-non-physical>l2-transport</interface-mode-non-physical>
+      <ethernet-service xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2-eth-infra-cfg">
+        <encapsulation>
+          <outer-tag-type>match-dot1q</outer-tag-type>
+          <outer-range1-low>300</outer-range1-low>
+          <exact/>
+        </encapsulation>
+        <rewrite>
+          <rewrite-type>pop1</rewrite-type>
+        </rewrite>
+      </ethernet-service>
+    </interface-configuration>
+  </interface-configurations>
+  <l2vpn xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2vpn-cfg">
+    <database>
+      <xconnect-groups>
+        <xconnect-group nc:operation="replace">
+          <name>XR-L2VPN</name>
+          <p2p-xconnects>
+            <p2p-xconnect>
+              <name>L2-201</name>
+              <attachment-circuits>
+                <attachment-circuit>
+                  <name>GigabitEthernet0/0/0/2.201</name>
+                  <enable/>
+                </attachment-circuit>
+              </attachment-circuits>
+              <pseudowire-evpns>
+                <pseudowire-evpn>
+                  <eviid>100</eviid>
+                  <remote-acid>201</remote-acid>
+                  <source-acid>201</source-acid>
+                </pseudowire-evpn>
+              </pseudowire-evpns>
+              <p2p-description>EVPN p2p alongside ELAN [xr-l2vpn]</p2p-description>
+            </p2p-xconnect>
+          </p2p-xconnects>
+        </xconnect-group>
+      </xconnect-groups>
+      <bridge-domain-groups>
+        <bridge-domain-group nc:operation="replace">
+          <name>XR-L2VPN</name>
+          <bridge-domains>
+            <bridge-domain>
+              <name>TA9400001</name>
+              <bridge-description>ELAN three sites [xr-l2vpn]</bridge-description>
+              <bd-attachment-circuits>
+                <bd-attachment-circuit>
+                  <name>GigabitEthernet0/0/0/2.300</name>
+                </bd-attachment-circuit>
+              </bd-attachment-circuits>
+              <bridge-domain-evis>
+                <bridge-domain-evi>
+                  <vpn-id>1100</vpn-id>
+                </bridge-domain-evi>
+              </bridge-domain-evis>
+            </bridge-domain>
+          </bridge-domains>
+        </bridge-domain-group>
+      </bridge-domain-groups>
+    </database>
+  </l2vpn>
+  <evpn xmlns="http://cisco.com/ns/yang/Cisco-IOS-XR-l2vpn-cfg">
+    <enable/>
+    <evpn-tables>
+      <evpn-instances>
+        <evpn-instance>
+          <vpn-id>1100</vpn-id>
+          <encapsulation>evpn-encapsulation-mpls</encapsulation>
+          <side>evpn-side-regular</side>
+          <evpn-instance-advertise-mac>
+            <enable/>
+          </evpn-instance-advertise-mac>
+        </evpn-instance>
+      </evpn-instances>
+    </evpn-tables>
+  </evpn>
+</config>

@@ -37,6 +37,9 @@ def explain(m: Model, ids=None) -> str:
     for s in m.services:
         if ids and s.key not in ids and str(s.id) not in ids:
             continue
+        if s.transport == "elan":
+            out += _elan(m, s)
+            continue
         kind = ("LDP pseudowire (classic 'l2vpn xconnect')" if s.transport == "ldp"
                 else "BGP EVPN-VPWS (point-to-point EVPN)")
         out += ["=" * 78, f"Circuit {s.key}: {s.description}", f"  transport: {s.transport}  ->  {kind}",
@@ -70,10 +73,37 @@ def explain(m: Model, ids=None) -> str:
                     "  setting: EVPN does not need one. ('show l2vpn xconnect detail' shows",
                     "  what the router negotiated; XRv9000 26.3.1 shows it disabled.)"]
         out.append("")
-        for name, rp in plans(m, only={s.id}).items():
-            if rp.interfaces or rp.xconnects:
-                cli = render_cli(rp).rstrip().splitlines()
-                out.append(f"CLI generated for {name}:")
-                out += ["    " + l for l in cli[1:]]     # drop the header comment
-                out.append("")
+        out += _cli(m, s)
     return "\n".join(out) + "\n"
+
+
+def _cli(m, s):
+    out = []
+    for name, rp in plans(m, only={s.id}).items():
+        if rp.interfaces or rp.xconnects or rp.bds:
+            cli = render_cli(rp).rstrip().splitlines()
+            out.append(f"CLI generated for {name}:")
+            out += ["    " + l for l in cli[1:]]     # drop the header comment
+            out.append("")
+    return out
+
+
+def _elan(m, s):
+    routers = sorted({ep.router for ep in s.members})
+    out = ["=" * 78, f"Circuit {s.key}: {s.description}",
+           "  transport: elan  ->  BGP EVPN-ELAN (multipoint: one Layer 2 segment)",
+           f"  bridge group {m.xconnect_group}, bridge-domain {s.name}, EVI {s.id} (the id)", ""]
+    out.append("How the members are read:")
+    for i, ep in enumerate(s.members):
+        out += _side(f"member {i + 1}", ep, m)
+    out += ["  Each member's tags are removed on the way in, so members can use different",
+            "  VLANs (or be whole ports) and still share one segment.", "",
+            "How the PEs find each other:",
+            f"  Every PE with a member ({', '.join(routers)}) puts its ports in bridge-domain",
+            f"  {s.name} and joins EVI {s.id} ('evpn evi {s.id}' + 'advertise-mac'). BGP (l2vpn",
+            "  evpn) then carries the MAC addresses each PE learns, so every PE knows which",
+            "  PE to send a frame to. There are no neighbour addresses or AC IDs; the EVI",
+            "  is what ties the PEs together, so it must be unique to this ELAN.", ""]
+    if len(s.members) > len(routers):
+        out += ["  Some members share a PE: those ports are bridged locally on that PE.", ""]
+    return out + _cli(m, s)
