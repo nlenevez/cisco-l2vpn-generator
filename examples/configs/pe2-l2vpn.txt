@@ -1,0 +1,80 @@
+! xr-l2vpn: pe2 (10.0.0.2)
+interface GigabitEthernet0/0/0/1.101 l2transport
+ description LDP same VLAN [xr-l2vpn]
+ encapsulation dot1q 101 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/1.103 l2transport
+ description LDP QinQ to single tag [xr-l2vpn]
+ encapsulation dot1q 103 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/1.202 l2transport
+ description LDP VLAN 102 to 202 [xr-l2vpn]
+ encapsulation dot1q 202 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/1.211 l2transport
+ description EVPN VLAN 111 to 211 [xr-l2vpn]
+ encapsulation dot1q 211 exact
+ rewrite ingress tag pop 1 symmetric
+!
+interface GigabitEthernet0/0/0/2
+ description EVPN port to port [xr-l2vpn]
+ l2transport
+ !
+!
+interface GigabitEthernet0/0/0/3.120 l2transport
+ description LDP untagged to VLAN 120 [xr-l2vpn]
+ encapsulation dot1q 120 exact
+ rewrite ingress tag pop 1 symmetric
+!
+l2vpn
+ pw-class CW
+  encapsulation mpls
+   control-word
+  !
+ !
+ xconnect group XR-L2VPN
+  p2p L2-101
+   interface GigabitEthernet0/0/0/1.101
+   neighbor ipv4 10.0.0.1 pw-id 101
+    pw-class CW
+   !
+   description LDP same VLAN [xr-l2vpn]
+  !
+  p2p L2-102
+   interface GigabitEthernet0/0/0/1.202
+   neighbor ipv4 10.0.0.1 pw-id 102
+    pw-class CW
+   !
+   description LDP VLAN 102 to 202 [xr-l2vpn]
+  !
+  p2p L2-103
+   interface GigabitEthernet0/0/0/1.103
+   neighbor ipv4 10.0.0.1 pw-id 103
+    pw-class CW
+   !
+   description LDP QinQ to single tag [xr-l2vpn]
+  !
+  p2p L2-201
+   interface GigabitEthernet0/0/0/1.211
+   description EVPN VLAN 111 to 211 [xr-l2vpn]
+   neighbor evpn evi 100 target 201 source 201
+   !
+  !
+  p2p L2-202
+   interface GigabitEthernet0/0/0/2
+   description EVPN port to port [xr-l2vpn]
+   neighbor evpn evi 100 target 202 source 202
+   !
+  !
+  p2p L2-203
+   interface GigabitEthernet0/0/0/3.120
+   neighbor ipv4 10.0.0.1 pw-id 203
+    pw-class CW
+   !
+   description LDP untagged to VLAN 120 [xr-l2vpn]
+  !
+ !
+!

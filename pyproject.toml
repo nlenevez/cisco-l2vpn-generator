@@ -1,0 +1,19 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "xr-l2vpn"
+version = "0.1.0"
+description = "YAML -> IOS-XR L2VPN (LDP xconnect / EVPN-VPWS) CLI for review, deployed by NETCONF"
+requires-python = ">=3.9"
+dependencies = [
+  "PyYAML>=6.0",
+  "ncclient>=0.6.15",
+]
+
+[project.scripts]
+xr-l2vpn = "xr_l2vpn.cli:main"
+
+[tool.setuptools]
+packages = ["xr_l2vpn"]

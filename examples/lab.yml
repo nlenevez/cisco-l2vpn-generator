@@ -1,0 +1,39 @@
+routers:
+  pe1:
+    loopback: 10.0.0.1
+    mgmt: 10.99.11.2
+  pe2:
+    loopback: 10.0.0.2
+    mgmt: 10.99.12.2
+
+circuits:
+  101:
+    description: LDP same VLAN
+    transport: ldp
+    src: pe1 Gi0/0/0/1.101
+    dst: pe2 Gi0/0/0/1.101
+  102:
+    description: LDP VLAN 102 to 202
+    transport: ldp
+    src: pe1 Gi0/0/0/1.102
+    dst: pe2 Gi0/0/0/1.202
+  103:
+    description: LDP QinQ to single tag
+    transport: ldp
+    src: pe1 Gi0/0/0/1.300.31
+    dst: pe2 Gi0/0/0/1.103
+  201:
+    description: EVPN VLAN 111 to 211
+    transport: evpn
+    src: pe1 Gi0/0/0/1.111
+    dst: pe2 Gi0/0/0/1.211
+  202:
+    description: EVPN port to port
+    transport: evpn
+    src: pe1 Gi0/0/0/2
+    dst: pe2 Gi0/0/0/2
+  203:
+    description: LDP untagged to VLAN 120
+    transport: ldp
+    src: pe1 Gi0/0/0/3
+    dst: pe2 Gi0/0/0/3.120
