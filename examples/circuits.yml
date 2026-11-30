@@ -22,8 +22,11 @@ routers:
 #   mtu: 9000             # payload MTU on the attachment circuits
 
 # ---------------------------------------------------------------------------
-# circuits: one block per circuit, keyed by the circuit ID.
-#   The ID becomes the p2p name (L2-<id>), the LDP pw-id and the EVPN AC IDs.
+# circuits: one block per circuit, keyed by either
+#   a number (1001)           -> p2p name L2-1001, pw-id / EVPN AC IDs 1001
+#   a reference (TA9302934)   -> p2p name TA9302934, plus 'id:' for the numbers
+#   id: must be unique per router and must never change once deployed
+#   (LDP pw-id 1-4294967295; EVPN AC IDs 1-16777215).
 #
 #   description:  required - goes on both interfaces and the xconnect
 #   transport:    ldp   classic l2vpn xconnect pseudowire over MPLS/LDP
@@ -59,6 +62,12 @@ circuits:
     transport: evpn
     src: pe1 Hu0/0/0/1.200
     dst: pe3 Te0/0/0/4.200
+  TA9302934:
+    id: 9302934
+    description: Customer E
+    transport: ldp
+    src: pe2 Hu0/0/0/1.400
+    dst: pe3 Te0/0/0/4.400
 
   # Rarely needed extras (all optional):
   # 3001:
@@ -70,4 +79,4 @@ circuits:
   #   evi: 200               # EVPN instance other than the default
   #   ac_id_src: 30011       # EVPN AC IDs if they must differ from the circuit ID
   #   ac_id_dst: 30012
-  #   name: CUST-E-P2P       # p2p name instead of L2-3001
+  #   name: CUST-E-P2P       # p2p name instead of L2-3001 / the reference

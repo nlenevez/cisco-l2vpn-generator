@@ -37,7 +37,7 @@ def cmd_validate(a):
 
 def cmd_explain(a):
     m = _load(a.yaml)
-    ids = {int(i) for i in a.service} if a.service else None
+    ids = set(a.service) if a.service else None
     print(explain(m, ids), end="")
 
 

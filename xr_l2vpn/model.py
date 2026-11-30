@@ -95,6 +95,7 @@ class Service:
     evi: Optional[int] = None           # evpn
     ac_id_a: Optional[int] = None       # evpn source on A / target on B
     ac_id_b: Optional[int] = None       # evpn source on B / target on A
+    key: str = ""                       # the circuit key as written in the YAML
 
 
 @dataclass
@@ -112,7 +113,7 @@ ABBREV = [("FourHundredGigE", "FH"), ("TwoHundredGigE", "TH"), ("HundredGigE", "
 ENDPOINT_RE = re.compile(r"^\s*(\S+)\s+([A-Za-z-]+)(\d+(?:/\d+){0,4})((?:\.\d+){0,2})\s*$")
 ENDPOINT_KEYS = {"router", "interface", "vlan", "outer_vlan", "inner_vlan", "subinterface",
                  "description", "policy_in", "policy_out", "propagate_remote_status", "mtu"}
-SERVICE_KEYS = {"src", "dst", "description", "transport", "name", "mtu", "pw_class", "evi",
+SERVICE_KEYS = {"id", "src", "dst", "description", "transport", "name", "mtu", "pw_class", "evi",
                 "ac_id_src", "ac_id_dst"}
 RENAMED = {"a": "src", "b": "dst", "ac_id_a": "ac_id_src", "ac_id_b": "ac_id_dst",
            "host": "mgmt", "services": "circuits"}
@@ -227,16 +228,29 @@ def load(path) -> Model:
         raw_services = {}
     services = []
     for key, s in raw_services.items():
-        sid = _int(key, f"circuit {key}", problems, 1, 4294967295)
         where = f"circuit {key}"
         if not isinstance(s, dict):
             problems.append(f"{where}: needs description:, src: and dst:")
             continue
+        if isinstance(key, int) and not isinstance(key, bool):
+            sid = _int(s.get("id", key), f"{where} id", problems, 1, 4294967295)
+            default_name = f"L2-{key}"
+        else:
+            default_name = str(key)
+            if not NAME_RE.match(default_name):
+                problems.append(f"{where}: a circuit reference must be 1-38 of "
+                                f"[A-Za-z0-9_.:-] (no spaces)")
+            if "id" not in s:
+                problems.append(f"{where}: needs 'id:' - a number for the LDP pw-id and "
+                                f"EVPN AC IDs (e.g. id: 9302934)")
+                sid = None
+            else:
+                sid = _int(s["id"], f"{where} id", problems, 1, 4294967295)
         for k in sorted(set(s) - SERVICE_KEYS):
             problems.append(f"{where}: " + (f"'{k}:' is now '{RENAMED[k]}:'" if k in RENAMED
                                             else f"unknown key {k!r}"))
-        name = str(s.get("name") or f"L2-{key}")
-        if not NAME_RE.match(name):
+        name = str(s.get("name") or default_name)
+        if not NAME_RE.match(name) and ("name" in s or isinstance(key, int)):
             problems.append(f"{where}: name must be 1-38 of [A-Za-z0-9_.:-] (no spaces)")
         transport = s.get("transport", defaults["transport"])
         if transport not in TRANSPORTS:
@@ -271,14 +285,18 @@ def load(path) -> Model:
         if a.router == b.router and a.router:
             problems.append(f"{where}: src and dst are on the same router; local switching is "
                             f"out of scope (point-to-point across two PEs only)")
-        svc = Service(id=sid or 0, name=name, description=str(s.get("description") or name),
+        svc = Service(id=sid or 0, key=str(key), name=name, description=str(s.get("description") or name),
                       transport=transport, a=a, b=b)
         if transport == "ldp":
             svc.pw_class = str(s.get("pw_class", defaults["pw_class"]))
         elif transport == "evpn":
             svc.evi = _int(s.get("evi", defaults["evi"]), f"{where} evi", problems, 1, 65534)
-            svc.ac_id_a = _int(s.get("ac_id_src", sid), f"{where} ac_id_src", problems, 1, 16777215)
-            svc.ac_id_b = _int(s.get("ac_id_dst", sid), f"{where} ac_id_dst", problems, 1, 16777215)
+            if sid and sid > 16777215 and not ("ac_id_src" in s and "ac_id_dst" in s):
+                problems.append(f"{where}: id {sid} is too big for EVPN (AC IDs go up to "
+                                f"16777215); use a smaller id, or set ac_id_src and ac_id_dst")
+            else:
+                svc.ac_id_a = _int(s.get("ac_id_src", sid), f"{where} ac_id_src", problems, 1, 16777215)
+                svc.ac_id_b = _int(s.get("ac_id_dst", sid), f"{where} ac_id_dst", problems, 1, 16777215)
         services.append(svc)
 
     m = Model(routers=routers, services=services, xconnect_group=str(group), path=str(path),

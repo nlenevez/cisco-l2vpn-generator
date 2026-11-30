@@ -31,12 +31,12 @@ def _side(label, ep, m):
 def explain(m: Model, ids=None) -> str:
     out = []
     for s in m.services:
-        if ids and s.id not in ids:
+        if ids and s.key not in ids and str(s.id) not in ids:
             continue
         kind = ("LDP pseudowire (classic 'l2vpn xconnect')" if s.transport == "ldp"
                 else "BGP EVPN-VPWS (point-to-point EVPN)")
-        out += ["=" * 78, f"Circuit {s.id}: {s.description}", f"  transport: {s.transport}  ->  {kind}",
-                f"  xconnect group {m.xconnect_group}, p2p name {s.name}" + (" (from the circuit ID)" if s.name == f"L2-{s.id}" else " (name: in the YAML)"), ""]
+        out += ["=" * 78, f"Circuit {s.key}: {s.description}", f"  transport: {s.transport}  ->  {kind}",
+                f"  xconnect group {m.xconnect_group}, p2p name {s.name}" + (" (from the circuit key)" if s.name in (f"L2-{s.key}", s.key) else " (name: in the YAML)"), ""]
         out.append("How the endpoints are read:")
         out += _side("src", s.a, m) + _side("dst", s.b, m)
         if s.a.tags != s.b.tags or (s.a.tags == 1 and s.a.vlan != s.b.vlan):
