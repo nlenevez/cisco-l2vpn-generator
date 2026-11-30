@@ -20,6 +20,8 @@ routers:
 #   evi: 100              # EVPN instance used by evpn circuits
 #   pw_class: CW          # LDP pw-class; xr-l2vpn creates CW with control-word on
 #   mtu: 9000             # payload MTU on the attachment circuits
+#   propagate_remote_status: true   # port-mode ends: bring the port down when the
+#                                   # circuit is down (VLAN/QinQ ends are skipped)
 
 # ---------------------------------------------------------------------------
 # circuits: one block per circuit, keyed by either
@@ -73,8 +75,9 @@ circuits:
   # 3001:
   #   description: Customer E port to port
   #   transport: evpn
-  #   src: {router: pe1, interface: Hu0/0/0/3, propagate_remote_status: true}
-  #   dst: {router: pe2, interface: Hu0/0/0/3, propagate_remote_status: true}
+  #   propagate_remote_status: true   # per circuit (or per end in the long form below)
+  #   src: {router: pe1, interface: Hu0/0/0/3}
+  #   dst: {router: pe2, interface: Hu0/0/0/3, propagate_remote_status: false}
   #   mtu: 9000              # per circuit; per end also works (src: {..., mtu: 9000})
   #   evi: 200               # EVPN instance other than the default
   #   ac_id_src: 30011       # EVPN AC IDs if they must differ from the circuit ID

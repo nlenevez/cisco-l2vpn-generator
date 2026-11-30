@@ -114,11 +114,12 @@ ENDPOINT_RE = re.compile(r"^\s*(\S+)\s+([A-Za-z-]+)(\d+(?:/\d+){0,4})((?:\.\d+){
 ENDPOINT_KEYS = {"router", "interface", "vlan", "outer_vlan", "inner_vlan", "subinterface",
                  "description", "policy_in", "policy_out", "propagate_remote_status", "mtu"}
 SERVICE_KEYS = {"id", "src", "dst", "description", "transport", "name", "mtu", "pw_class", "evi",
-                "ac_id_src", "ac_id_dst"}
+                "ac_id_src", "ac_id_dst", "propagate_remote_status"}
 RENAMED = {"a": "src", "b": "dst", "ac_id_a": "ac_id_src", "ac_id_b": "ac_id_dst",
            "host": "mgmt", "services": "circuits"}
 ROUTER_KEYS = {"loopback", "mgmt", "port"}
-BUILTIN = {"transport": "ldp", "xconnect_group": "XR-L2VPN", "pw_class": "CW", "evi": 100}
+BUILTIN = {"transport": "ldp", "xconnect_group": "XR-L2VPN", "pw_class": "CW", "evi": 100,
+           "propagate_remote_status": False}
 
 
 def expand_iface(typ):
@@ -177,7 +178,7 @@ def _endpoint(raw, where, problems):
         subinterface=_int(e.get("subinterface"), f"{where} subinterface", problems, 1, 2147483647),
         description=e.get("description"),
         policy_in=e.get("policy_in"), policy_out=e.get("policy_out"),
-        propagate_remote_status=bool(e.get("propagate_remote_status", False)),
+        propagate_remote_status=e.get("propagate_remote_status"),   # None = not set on this end
         mtu=e.get("mtu"))
 
 
@@ -199,7 +200,8 @@ def load(path) -> Model:
     bad = set(defaults) - set(BUILTIN) - {"mtu"}
     if bad:
         problems.append(f"defaults: unknown keys {sorted(bad)} "
-                        f"(allowed: transport, pw_class, evi, mtu, xconnect_group)")
+                        f"(allowed: transport, pw_class, evi, mtu, xconnect_group, "
+                        f"propagate_remote_status)")
     group = str(defaults["xconnect_group"])
     if not NAME_RE.match(group):
         problems.append(f"defaults.xconnect_group {group!r}: 1-38 of [A-Za-z0-9_.:-]")
@@ -259,6 +261,10 @@ def load(path) -> Model:
             problems.append(f"{where}: description is required (it goes on both "
                             f"interfaces and the xconnect)")
         mtu = s.get("mtu", defaults.get("mtu"))
+        prs = s.get("propagate_remote_status", defaults["propagate_remote_status"])
+        if not isinstance(prs, bool):
+            problems.append(f"{where}: propagate_remote_status must be true or false")
+            prs = False
         eps = []
         for side in ("src", "dst"):
             if side not in s:
@@ -275,9 +281,14 @@ def load(path) -> Model:
                 problems.append(f"{where}.{side}: use either vlan, or outer_vlan+inner_vlan, not both")
             if (ep.outer_vlan is None) != (ep.inner_vlan is None):
                 problems.append(f"{where}.{side}: QinQ needs both outer_vlan and inner_vlan")
-            if ep.propagate_remote_status and ep.tags:
-                problems.append(f"{where}.{side}: propagate_remote_status only applies to a "
-                                f"port-mode (untagged main) interface")
+            if ep.propagate_remote_status is None:
+                ep.propagate_remote_status = prs and not ep.tags
+            elif not isinstance(ep.propagate_remote_status, bool):
+                problems.append(f"{where} {side}: propagate_remote_status must be true or false")
+                ep.propagate_remote_status = False
+            elif ep.propagate_remote_status and ep.tags:
+                problems.append(f"{where} {side}: propagate_remote_status only applies to a "
+                                f"port-mode (whole port) end")
             if ep.subinterface is not None and ep.tags == 0:
                 problems.append(f"{where}.{side}: subinterface given without vlan/QinQ")
             eps.append(ep)

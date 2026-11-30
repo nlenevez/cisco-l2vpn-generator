@@ -55,7 +55,9 @@ Endpoints are `<router> <interface>[.<vlan>[.<inner vlan>]]`:
 A circuit is keyed by a number (`101`: p2p name `L2-101`, pw-id and EVPN AC
 IDs `101`) or by a reference such as `TA9302934` with an `id:` number (p2p name
 `TA9302934`, pw-id and AC IDs from `id:`). The id must be unique per router and
-never change once deployed; EVPN needs it to be 16777215 or less. See [examples/circuits.yml](examples/circuits.yml) for all options.
+never change once deployed; EVPN needs it to be 16777215 or less. `propagate_remote_status: true` under `defaults:` (or per circuit) adds
+`propagate remote-status` to port-mode ends. See
+[examples/circuits.yml](examples/circuits.yml) for all options.
 
 ## Usage
 

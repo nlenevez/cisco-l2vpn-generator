@@ -14,6 +14,10 @@ def _side(label, ep, m):
         lines.append("     no VLAN in the endpoint  ->  port-mode: the whole physical port is the")
         lines.append("     attachment circuit. Every frame (untagged and tagged) is carried as-is.")
         lines.append(f"     config goes on the main interface {ep.ifname} under 'l2transport'.")
+        if ep.propagate_remote_status:
+            lines.append("     propagate_remote_status  ->  'propagate remote-status': if the circuit")
+            lines.append("     goes down (far-end port or the pseudowire), this port is brought down")
+            lines.append("     too, so the customer's equipment sees the outage.")
     elif ep.tags == 1:
         lines.append(f"     '.{ep.vlan}'  ->  one VLAN tag. Sub-interface {ep.ifname} matches frames")
         lines.append(f"     tagged {ep.vlan} exactly; 'pop 1' removes the tag on the way in and puts it")
