@@ -1,0 +1,57 @@
+! Minimum PE plumbing for xr-l2vpn (IOS-XR). Apply once per PE, by hand.
+! Replace every <...>. Repeat the core interface blocks per core link and the
+! BGP neighbor block per other PE (or per route reflector).
+! xr-l2vpn itself adds the L2VPN parts: pw-class CW, xconnects, bridge domains, EVIs.
+!
+! <LOOPBACK>   this PE's loopback, e.g. 10.0.0.1 (the address in circuits.yml)
+! <ISIS-NET>   e.g. 49.0001.0100.0000.0001.00 for loopback 10.0.0.1
+! <ASN>        the core's BGP AS number
+! <PEER>       another PE's loopback
+! <MGMT-VRF>   VRF that NETCONF is reached in (default if none)
+!
+interface Loopback0
+ ipv4 address <LOOPBACK> 255.255.255.255
+!
+interface <CORE-IF>
+ description core
+ ipv4 address <CORE-IP> <CORE-MASK>
+ no shutdown
+!
+router isis 1
+ is-type level-2-only
+ net <ISIS-NET>
+ address-family ipv4 unicast
+  metric-style wide
+ !
+ interface Loopback0
+  passive
+  address-family ipv4 unicast
+  !
+ !
+ interface <CORE-IF>
+  point-to-point
+  address-family ipv4 unicast
+  !
+ !
+!
+router bgp <ASN>
+ bgp router-id <LOOPBACK>
+ address-family l2vpn evpn
+ !
+ neighbor <PEER>
+  remote-as <ASN>
+  update-source Loopback0
+  address-family l2vpn evpn
+  !
+ !
+!
+mpls ldp
+ router-id <LOOPBACK>
+ interface <CORE-IF>
+ !
+!
+netconf-yang agent
+ ssh
+!
+ssh server v2
+ssh server netconf vrf <MGMT-VRF>
