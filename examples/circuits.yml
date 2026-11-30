@@ -17,6 +17,7 @@ routers:
 
 # defaults: optional. Values every circuit gets unless it says otherwise.
 # defaults:
+#   transport: evpn       # two-member circuits: evpn (default) or ldp
 #   evi: 100              # EVPN instance used by evpn circuits
 #   pw_class: CW          # LDP pw-class; xr-l2vpn creates CW with control-word on
 #   mtu: 9000             # payload MTU on the attachment circuits
@@ -25,70 +26,81 @@ routers:
 
 # ---------------------------------------------------------------------------
 # circuits: one block per circuit, keyed by either
-#   a number (1001)           -> p2p name L2-1001, pw-id / EVPN AC IDs 1001
-#   a reference (TA9302934)   -> p2p name TA9302934, plus 'id:' for the numbers
-#   id: must be unique per router and must never change once deployed
-#   (LDP pw-id 1-4294967295; EVPN AC IDs 1-16777215).
+#   a number (1001)           -> name L2-1001, pw-id / EVPN AC IDs / EVI 1001
+#   a reference (TA9302934)   -> name TA9302934, plus 'id:' for the number
+#   id: must be unique and must never change once deployed
+#   (LDP pw-id 1-4294967295; EVPN AC IDs 1-16777215; ELAN EVI 1-65534).
 #
-#   description:  required - goes on both interfaces and the xconnect
-#   transport:    ldp   classic l2vpn xconnect pseudowire over MPLS/LDP
-#                 evpn  BGP EVPN-VPWS
-#                 elan  BGP EVPN-ELAN (multipoint): 'members:' instead of src/dst
-#   src / dst:    '<router> <interface>[.<vlan>[.<inner vlan>]]'
+#   description:  required - goes on the interfaces and the xconnect/bridge-domain
+#   members:      the ports, '<router> <interface>[.<vlan>[.<inner vlan>]]'
 #     pe1 Hu0/0/0/1          whole port (port mode, every frame)
 #     pe1 Hu0/0/0/1.100      VLAN 100 (sub-interface .100)
 #     pe1 Hu0/0/0/1.300.20   QinQ outer 300, inner 20 (sub-interface .30020)
 #   Interface short names: Gi Te TF Fo Fi Hu TH FH BE (Bundle-Ether).
+#
+#   What gets built depends on the number of members:
+#     2 members    point-to-point, BGP EVPN-VPWS
+#                  (transport: ldp for a classic l2vpn xconnect over MPLS/LDP)
+#     3 or more    multipoint, BGP EVPN-ELAN: a bridge domain on every PE with a
+#                  member, and id is its EVI (one per ELAN)
 circuits:
   1001:
     description: Customer A site 1-2
     transport: ldp
-    src: pe1 Hu0/0/0/1.100
-    dst: pe2 Hu0/0/0/1.100
+    members:
+      - pe1 Hu0/0/0/1.100
+      - pe2 Hu0/0/0/1.100
   1002:
     description: Customer A site 1-3 VLAN change
     transport: ldp
-    src: pe1 Hu0/0/0/1.101
-    dst: pe3 Te0/0/0/4.2101
+    members:
+      - pe1 Hu0/0/0/1.101
+      - pe3 Te0/0/0/4.2101
   1003:
     description: Customer B QinQ handoff
     transport: ldp
-    src: pe2 BE10.300.20
-    dst: pe3 Te0/0/0/5.320
+    members:
+      - pe2 BE10.300.20
+      - pe3 Te0/0/0/5.320
   2001:
     description: Customer C port to port
-    transport: evpn
-    src: pe1 Hu0/0/0/2
-    dst: pe2 Hu0/0/0/2
+    members:
+      - pe1 Hu0/0/0/2
+      - pe2 Hu0/0/0/2
   2002:
     description: Customer D EVPN
-    transport: evpn
-    src: pe1 Hu0/0/0/1.200
-    dst: pe3 Te0/0/0/4.200
+    members:
+      - pe1 Hu0/0/0/1.200
+      - pe3 Te0/0/0/4.200
   TA9302934:
     id: 9302934
     description: Customer E
     transport: ldp
-    src: pe2 Hu0/0/0/1.400
-    dst: pe3 Te0/0/0/4.400
+    members:
+      - pe2 Hu0/0/0/1.400
+      - pe3 Te0/0/0/4.400
   TA9400001:
-    id: 1100              # elan: the id is the EVI (1-65534, one per ELAN)
+    id: 1100
     description: Customer F multipoint
-    transport: elan       # EVPN-ELAN: a bridge domain on every PE with a member
-    members:              # two or more; several on one PE are bridged locally
+    members:
       - pe1 Hu0/0/0/1.300
       - pe2 Hu0/0/0/1.300
       - pe3 Te0/0/0/4.300
 
   # Rarely needed extras (all optional):
   # 3001:
-  #   description: Customer E port to port
-  #   transport: evpn
-  #   propagate_remote_status: true   # per circuit (or per end in the long form below)
-  #   src: {router: pe1, interface: Hu0/0/0/3}
-  #   dst: {router: pe2, interface: Hu0/0/0/3, propagate_remote_status: false}
-  #   mtu: 9000              # per circuit; per end also works (src: {..., mtu: 9000})
-  #   evi: 200               # EVPN instance other than the default
-  #   ac_id_src: 30011       # EVPN AC IDs if they must differ from the circuit ID
-  #   ac_id_dst: 30012
-  #   name: CUST-E-P2P       # p2p name instead of L2-3001 / the reference
+  #   description: Customer G port to port
+  #   propagate_remote_status: true   # per circuit (or per member in the long form below)
+  #   members:
+  #     - {router: pe1, interface: Hu0/0/0/3}
+  #     - {router: pe2, interface: Hu0/0/0/3, propagate_remote_status: false}
+  #   mtu: 9000              # per circuit; per member also works ({..., mtu: 9000})
+  #   evi: 200               # EVPN instance other than the default (point-to-point)
+  #   ac_ids: [30011, 30012] # EVPN AC IDs per member if they must differ from the id
+  #   name: CUST-G-P2P       # name instead of L2-3001 / the reference
+  # 3002:
+  #   description: Two-port ELAN
+  #   transport: elan        # only needed for an ELAN with exactly two members
+  #   members:
+  #     - pe1 Hu0/0/0/5.10
+  #     - pe2 Hu0/0/0/5.10

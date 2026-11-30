@@ -117,13 +117,14 @@ ABBREV = [("FourHundredGigE", "FH"), ("TwoHundredGigE", "TH"), ("HundredGigE", "
 ENDPOINT_RE = re.compile(r"^\s*(\S+)\s+([A-Za-z-]+)(\d+(?:/\d+){0,4})((?:\.\d+){0,2})\s*$")
 ENDPOINT_KEYS = {"router", "interface", "vlan", "outer_vlan", "inner_vlan", "subinterface",
                  "description", "policy_in", "policy_out", "propagate_remote_status", "mtu"}
-SERVICE_KEYS = {"id", "src", "dst", "description", "transport", "name", "mtu", "pw_class", "evi",
-                "ac_id_src", "ac_id_dst", "propagate_remote_status", "members"}
-P2P_ONLY = ("src", "dst", "pw_class", "evi", "ac_id_src", "ac_id_dst", "propagate_remote_status")
-RENAMED = {"a": "src", "b": "dst", "ac_id_a": "ac_id_src", "ac_id_b": "ac_id_dst",
+SERVICE_KEYS = {"id", "members", "description", "transport", "name", "mtu", "pw_class", "evi",
+                "ac_ids", "propagate_remote_status"}
+P2P_ONLY = ("pw_class", "evi", "ac_ids", "propagate_remote_status")
+RENAMED = {"a": "members", "b": "members", "src": "members", "dst": "members",
+           "ac_id_a": "ac_ids", "ac_id_b": "ac_ids", "ac_id_src": "ac_ids", "ac_id_dst": "ac_ids",
            "host": "mgmt", "services": "circuits"}
 ROUTER_KEYS = {"loopback", "mgmt", "port"}
-BUILTIN = {"transport": "ldp", "xconnect_group": "XR-L2VPN", "pw_class": "CW", "evi": 100,
+BUILTIN = {"transport": "evpn", "xconnect_group": "XR-L2VPN", "pw_class": "CW", "evi": 100,
            "propagate_remote_status": False}
 
 
@@ -207,6 +208,9 @@ def load(path) -> Model:
         problems.append(f"defaults: unknown keys {sorted(bad)} "
                         f"(allowed: transport, pw_class, evi, mtu, xconnect_group, "
                         f"propagate_remote_status)")
+    if defaults["transport"] not in ("ldp", "evpn"):
+        problems.append("defaults.transport is for two-member circuits: ldp or evpn "
+                        "(more than two members are always elan)")
     group = str(defaults["xconnect_group"])
     if not NAME_RE.match(group):
         problems.append(f"defaults.xconnect_group {group!r}: 1-38 of [A-Za-z0-9_.:-]")
@@ -231,13 +235,13 @@ def load(path) -> Model:
 
     raw_services = doc.get("circuits") or {}
     if isinstance(raw_services, list):
-        problems.append("circuits: use the circuit ID as the key, e.g.  101:  (then src:, dst:)")
+        problems.append("circuits: use the circuit ID as the key, e.g.  101:  (then description:, members:)")
         raw_services = {}
     services = []
     for key, s in raw_services.items():
         where = f"circuit {key}"
         if not isinstance(s, dict):
-            problems.append(f"{where}: needs description:, src: and dst:")
+            problems.append(f"{where}: needs description: and members:")
             continue
         if isinstance(key, int) and not isinstance(key, bool):
             sid = _int(s.get("id", key), f"{where} id", problems, 1, 4294967295)
@@ -253,49 +257,45 @@ def load(path) -> Model:
                 sid = None
             else:
                 sid = _int(s["id"], f"{where} id", problems, 1, 4294967295)
-        for k in sorted(set(s) - SERVICE_KEYS):
-            problems.append(f"{where}: " + (f"'{k}:' is now '{RENAMED[k]}:'" if k in RENAMED
+        for k in sorted({RENAMED.get(k, k) + "|" + k for k in set(s) - SERVICE_KEYS}):
+            new, k = k.split("|")
+            problems.append(f"{where}: " + (f"'{k}:' is now '{new}:'" if k in RENAMED
                                             else f"unknown key {k!r}"))
         name = str(s.get("name") or default_name)
         if not NAME_RE.match(name) and ("name" in s or isinstance(key, int)):
             problems.append(f"{where}: name must be 1-38 of [A-Za-z0-9_.:-] (no spaces)")
-        transport = s.get("transport", defaults["transport"])
+        raw_members = s.get("members")
+        if not isinstance(raw_members, list) or len(raw_members) < 2:
+            if "src" not in s and "a" not in s:
+                problems.append(f"{where}: members: needs a list of at least two ports, "
+                                f"e.g.  - pe1 Gi0/0/0/1.300")
+            raw_members = raw_members if isinstance(raw_members, list) else []
+        n = len(raw_members)
+        transport = s.get("transport") or ("elan" if n > 2 else defaults["transport"])
         if transport not in TRANSPORTS:
             problems.append(f"{where}: transport {transport!r} must be ldp, evpn or elan")
+        if transport in ("ldp", "evpn") and n > 2:
+            problems.append(f"{where}: has {n} members; transport {transport} is point-to-point "
+                            f"(exactly two). Leave transport out to make it an elan")
         if transport == "elan":
             for k in P2P_ONLY:
                 if k in s:
                     problems.append(f"{where}: '{k}:' does not apply to an elan circuit")
-            if "src" in s or "dst" in s:
-                problems.append(f"{where}: an elan lists its ports under 'members:', not src/dst")
             if sid is not None and sid > 65534:
                 problems.append(f"{where}: id {sid} is the ELAN's EVI and must be 1-65534")
-        elif "members" in s:
-            problems.append(f"{where}: 'members:' is for transport: elan; "
-                            f"point-to-point circuits use src: and dst:")
         if not s.get("description"):
-            problems.append(f"{where}: description is required (it goes on both "
-                            f"interfaces and the xconnect)")
+            problems.append(f"{where}: description is required (it goes on the interfaces "
+                            f"and the xconnect / bridge-domain)")
         mtu = s.get("mtu", defaults.get("mtu"))
         prs = s.get("propagate_remote_status", defaults["propagate_remote_status"])
         if not isinstance(prs, bool):
             problems.append(f"{where}: propagate_remote_status must be true or false")
             prs = False
-        eps = []
         if transport == "elan":
-            raw_members = s.get("members")
-            if not isinstance(raw_members, list) or len(raw_members) < 2:
-                problems.append(f"{where}: members: needs a list of at least two ports, "
-                                f"e.g.  - pe1 Gi0/0/0/1.300")
-                raw_members = raw_members if isinstance(raw_members, list) else []
-            sides = [(f"member {i + 1}", r) for i, r in enumerate(raw_members)]
             prs = False
-        else:
-            sides = [(side, s.get(side)) for side in ("src", "dst")]
-            for side, raw in sides:
-                if raw is None:
-                    problems.append(f"{where}: missing {side}:")
-        for side, raw in sides:
+        eps = []
+        for i, raw in enumerate(raw_members):
+            side = f"member {i + 1}"
             ep = _endpoint(raw, f"{where} {side}", problems)
             ep.mtu = _int(ep.mtu if ep.mtu is not None else mtu, f"{where} {side} mtu",
                           problems, 64, 9600)
@@ -305,42 +305,45 @@ def load(path) -> Model:
                 problems.append(f"{where} {side}: {ep.interface!r} is not a supported IOS-XR "
                                 f"interface (e.g. Gi0/0/0/1, Te0/0/0/1, Hu0/0/0/1, BE10)")
             if ep.vlan is not None and (ep.outer_vlan or ep.inner_vlan):
-                problems.append(f"{where}.{side}: use either vlan, or outer_vlan+inner_vlan, not both")
+                problems.append(f"{where} {side}: use either vlan, or outer_vlan+inner_vlan, not both")
             if (ep.outer_vlan is None) != (ep.inner_vlan is None):
-                problems.append(f"{where}.{side}: QinQ needs both outer_vlan and inner_vlan")
+                problems.append(f"{where} {side}: QinQ needs both outer_vlan and inner_vlan")
             if ep.propagate_remote_status is None:
                 ep.propagate_remote_status = prs and not ep.tags
             elif not isinstance(ep.propagate_remote_status, bool):
                 problems.append(f"{where} {side}: propagate_remote_status must be true or false")
                 ep.propagate_remote_status = False
-            elif ep.propagate_remote_status and ep.tags:
+            elif ep.propagate_remote_status and (ep.tags or transport == "elan"):
                 problems.append(f"{where} {side}: propagate_remote_status only applies to a "
-                                f"port-mode (whole port) end")
+                                f"port-mode member of a point-to-point circuit")
             if ep.subinterface is not None and ep.tags == 0:
-                problems.append(f"{where}.{side}: subinterface given without vlan/QinQ")
+                problems.append(f"{where} {side}: subinterface given without vlan/QinQ")
             eps.append(ep)
-        if transport == "elan":
-            svc = Service(id=sid or 0, key=str(key), name=name,
-                          description=str(s.get("description") or name),
-                          transport=transport, a=None, b=None, members=eps)
-            services.append(svc)
+        if transport == "elan" or len(eps) != 2:
+            services.append(Service(id=sid or 0, key=str(key), name=name,
+                                    description=str(s.get("description") or name),
+                                    transport="elan", a=None, b=None, members=eps))
             continue
         a, b = eps
         if a.router == b.router and a.router:
-            problems.append(f"{where}: src and dst are on the same router; local switching is "
-                            f"out of scope (point-to-point across two PEs only)")
+            problems.append(f"{where}: both members are on {a.router}; a point-to-point circuit "
+                            f"joins two PEs (use transport: elan to bridge ports on one PE)")
         svc = Service(id=sid or 0, key=str(key), name=name, description=str(s.get("description") or name),
                       transport=transport, a=a, b=b)
         if transport == "ldp":
             svc.pw_class = str(s.get("pw_class", defaults["pw_class"]))
         elif transport == "evpn":
             svc.evi = _int(s.get("evi", defaults["evi"]), f"{where} evi", problems, 1, 65534)
-            if sid and sid > 16777215 and not ("ac_id_src" in s and "ac_id_dst" in s):
+            ac_ids = s.get("ac_ids", [sid, sid])
+            if not (isinstance(ac_ids, list) and len(ac_ids) == 2):
+                problems.append(f"{where}: ac_ids must be two numbers, one per member, e.g. [30011, 30012]")
+                ac_ids = [None, None]
+            if "ac_ids" not in s and sid and sid > 16777215:
                 problems.append(f"{where}: id {sid} is too big for EVPN (AC IDs go up to "
-                                f"16777215); use a smaller id, or set ac_id_src and ac_id_dst")
+                                f"16777215); use a smaller id, or set ac_ids")
             else:
-                svc.ac_id_a = _int(s.get("ac_id_src", sid), f"{where} ac_id_src", problems, 1, 16777215)
-                svc.ac_id_b = _int(s.get("ac_id_dst", sid), f"{where} ac_id_dst", problems, 1, 16777215)
+                svc.ac_id_a = _int(ac_ids[0], f"{where} ac_ids[0]", problems, 1, 16777215)
+                svc.ac_id_b = _int(ac_ids[1], f"{where} ac_ids[1]", problems, 1, 16777215)
         services.append(svc)
 
     m = Model(routers=routers, services=services, xconnect_group=str(group), path=str(path),
@@ -387,7 +390,7 @@ def validate(m: Model):
                 if k in ldp_ids:
                     p.append(f"{ep.router}: pw-id {s.id} to {k[1]} used by both {ldp_ids[k]} and {s.name}")
                 ldp_ids[k] = s.name
-        if s.transport == "evpn":
+        if s.transport == "evpn" and s.a.router != s.b.router:
             for ep, acid in ((s.a, s.ac_id_a), (s.b, s.ac_id_b)):
                 k = (ep.router, s.evi, acid)
                 if k in evpn_ids:

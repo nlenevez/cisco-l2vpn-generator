@@ -13,7 +13,6 @@ circuits:
   TA9400001:
     id: 1100
     description: ELAN three sites
-    transport: elan
     members:
       - pe1 Gi0/0/0/2.300
       - pe2 Gi0/0/0/2.300
@@ -21,7 +20,6 @@ circuits:
   TA9400002:
     id: 1200
     description: ELAN with two ports on pe1
-    transport: elan
     members:
       - pe1 Gi0/0/0/2.400
       - pe1 Gi0/0/0/2.401
@@ -29,10 +27,11 @@ circuits:
   101:
     description: LDP p2p alongside ELAN
     transport: ldp
-    src: pe1 Gi0/0/0/2.101
-    dst: pe2 Gi0/0/0/2.101
+    members:
+      - pe1 Gi0/0/0/2.101
+      - pe2 Gi0/0/0/2.101
   201:
     description: EVPN p2p alongside ELAN
-    transport: evpn
-    src: pe2 Gi0/0/0/2.201
-    dst: pe3 Gi0/0/0/2.201
+    members:
+      - pe2 Gi0/0/0/2.201
+      - pe3 Gi0/0/0/2.201

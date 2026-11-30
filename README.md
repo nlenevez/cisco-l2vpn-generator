@@ -3,9 +3,9 @@
 Point-to-point L2VPN circuits on Cisco IOS-XR, described in one YAML file,
 rendered to CLI for review and deployed over NETCONF.
 
-Each circuit is an LDP pseudowire (`l2vpn xconnect` over MPLS/LDP, with
-control word), BGP EVPN-VPWS, or a multipoint BGP EVPN-ELAN, selected per
-circuit with `transport`.
+Each circuit is BGP EVPN-VPWS, an LDP pseudowire (`l2vpn xconnect` over
+MPLS/LDP, with control word) or a multipoint BGP EVPN-ELAN, chosen by the
+number of members and `transport`.
 
 ## Install
 
@@ -31,51 +31,53 @@ routers:
   pe2:
     loopback: 10.0.0.2
     mgmt: 10.99.12.2
+  pe3:
+    loopback: 10.0.0.3
+    mgmt: 10.99.13.2
 
 circuits:
   101:
     description: LDP same VLAN
     transport: ldp
-    src: pe1 Gi0/0/0/1.101
-    dst: pe2 Gi0/0/0/1.101
+    members:
+      - pe1 Gi0/0/0/1.101
+      - pe2 Gi0/0/0/1.101
   201:
     description: EVPN VLAN 111 to 211
-    transport: evpn
-    src: pe1 Gi0/0/0/1.111
-    dst: pe2 Gi0/0/0/1.211
+    members:
+      - pe1 Gi0/0/0/1.111
+      - pe2 Gi0/0/0/1.211
+  TA9400001:
+    id: 1100
+    description: Customer F
+    members:
+      - pe1 Gi0/0/0/2.300
+      - pe2 Gi0/0/0/2.300
+      - pe3 Gi0/0/0/2.300
 ```
 
-Endpoints are `<router> <interface>[.<vlan>[.<inner vlan>]]`:
+| Members | Built |
+|---|---|
+| 2 | EVPN-VPWS point-to-point (`transport: ldp` for an LDP xconnect) |
+| 3 or more | EVPN-ELAN: a bridge domain in bridge group `XR-L2VPN` and `evpn evi <id>` / `advertise-mac` on each PE |
 
-| Endpoint | Result |
+Members are `<router> <interface>[.<vlan>[.<inner vlan>]]`:
+
+| Member | Result |
 |---|---|
 | `pe1 Hu0/0/0/2` | port mode |
 | `pe1 Hu0/0/0/1.100` | `dot1q 100 exact`, `pop 1` |
 | `pe1 Hu0/0/0/1.300.20` | `dot1q 300 second-dot1q 20`, `pop 2` |
 
-A circuit is keyed by a number (`101`: p2p name `L2-101`, pw-id and EVPN AC
-IDs `101`) or by a reference such as `TA9302934` with an `id:` number (p2p name
-`TA9302934`, pw-id and AC IDs from `id:`). The id must be unique per router and
-never change once deployed; EVPN needs it to be 16777215 or less. Multipoint (EVPN-ELAN): `transport: elan` with a `members:` list instead of
-`src`/`dst`; `id:` is the ELAN's EVI (unique, 1-65534, not the point-to-point
-EVI). Each PE with a member gets a bridge domain in bridge group `XR-L2VPN` and
-`evpn evi <id>` / `advertise-mac`.
-
-```yaml
-  TA9400001:
-    id: 1100
-    description: Customer F
-    transport: elan
-    members:
-      - pe1 Hu0/0/0/1.300
-      - pe2 Hu0/0/0/1.300
-      - pe3 Te0/0/0/4.300
-```
+A circuit is keyed by a number (`101`: name `L2-101`, pw-id / EVPN AC IDs /
+EVI `101`) or by a reference such as `TA9302934` with an `id:` number. The id
+must be unique and never change once deployed; EVPN AC IDs go up to 16777215,
+an ELAN's EVI up to 65534.
 
 Interface descriptions are `<circuit name> - <description> [xr-l2vpn]`.
 
 `propagate_remote_status: true` under `defaults:` (or per circuit) adds
-`propagate remote-status` to port-mode ends. See
+`propagate remote-status` to port-mode members of point-to-point circuits. See
 [examples/circuits.yml](examples/circuits.yml) for all options.
 
 ## Usage

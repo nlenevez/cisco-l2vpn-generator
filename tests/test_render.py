@@ -28,9 +28,9 @@ class GoldenRender(unittest.TestCase):
                "  pe1: {loopback: 10.0.0.1}\n"
                "  pe2: {loopback: 10.0.0.2}\n"
                "circuits:\n"
-               "  1: {src: pe1 Gi0/0/0/1.10, dst: pe9 Gi0/0/0/1.10, description: x}\n"
-               "  2: {src: pe1 Gi0/0/0/1.10, dst: pe2 Gi0/0/0/1.10}\n"
-               "  3: {src: pe1 Gi0/0/0/2, dst: pe2 Gi0/0/0/2, description: y, transport: vxlan}\n")
+               "  1: {members: [pe1 Gi0/0/0/1.10, pe9 Gi0/0/0/1.10], description: x}\n"
+               "  2: {members: [pe1 Gi0/0/0/1.10, pe2 Gi0/0/0/1.10]}\n"
+               "  3: {members: [pe1 Gi0/0/0/2, pe2 Gi0/0/0/2], description: y, transport: vxlan}\n")
         with tempfile.NamedTemporaryFile("w", suffix=".yml", delete=False) as f:
             f.write(bad)
         try:
