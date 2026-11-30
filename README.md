@@ -8,14 +8,17 @@ control word) or BGP EVPN-VPWS, selected per circuit with `transport`.
 
 ## Install
 
+Works fully offline: all dependencies are in `wheels/` (Python 3.12, x86_64
+Linux, e.g. RHEL 10).
+
 ```sh
-python3 -m venv .venv && . .venv/bin/activate
-pip install .
+python3 -m venv .venv
+.venv/bin/pip install --no-index --find-links wheels .
+.venv/bin/xr-l2vpn --help
 ```
 
-Requires Python 3.9+. For an offline host, `./bundle.sh` builds a tarball of
-the tool and all dependency wheels; install it with
-`pip install --no-index --find-links wheels xr-l2vpn`.
+Use `--no-index --find-links wheels`; a plain `pip install .` needs internet.
+`./update-wheels.sh` refreshes `wheels/` (maintainers, online).
 
 ## YAML
 
