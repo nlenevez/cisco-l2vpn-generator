@@ -9,6 +9,14 @@
 ! <PEER>       another PE's loopback
 ! <MGMT-VRF>   VRF that NETCONF is reached in (default if none)
 !
+! Fast reroute: IS-IS per-prefix LFA plus remote LFA over LDP, LDP-IGP sync,
+! LDP session protection and BFD (50 ms x 3) on core links.
+! - BFD must come up at BOTH ends: with fast-detect configured, IS-IS keeps the
+!   link out of service until BFD is up. Configure both ends together and check
+!   'show bfd session' and 'show isis adjacency'.
+! - Cisco's 26.x guides don't list IS-IS LFA for the 8011-32Y8L2H2FH and have no
+!   remote-LFA page: check 'show isis fast-reroute summary' after build.
+!
 interface Loopback0
  ipv4 address <LOOPBACK> 255.255.255.255
 !
@@ -29,8 +37,14 @@ router isis 1
   !
  !
  interface <CORE-IF>
+  bfd minimum-interval 50
+  bfd multiplier 3
+  bfd fast-detect ipv4
   point-to-point
   address-family ipv4 unicast
+   fast-reroute per-prefix
+   fast-reroute per-prefix remote-lfa tunnel mpls-ldp
+   mpls ldp sync
   !
  !
 !
@@ -47,6 +61,7 @@ router bgp <ASN>
 !
 mpls ldp
  router-id <LOOPBACK>
+ session protection
  interface <CORE-IF>
  !
 !

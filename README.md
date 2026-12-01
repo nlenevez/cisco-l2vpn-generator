@@ -122,7 +122,8 @@ ssh server netconf vrf <mgmt-vrf>
 
 plus MPLS LDP (for `ldp`) and BGP `address-family l2vpn evpn` (for `evpn` and
 `elan`) between the PEs. [templates/pe-baseline.txt](templates/pe-baseline.txt)
-is a generic template for this plumbing (loopback, IS-IS, LDP, BGP, NETCONF).
+is a generic template for this plumbing (loopback, IS-IS, LDP, BGP, NETCONF,
+fast reroute).
 
 ## Tested
 
