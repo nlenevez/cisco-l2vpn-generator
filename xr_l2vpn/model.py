@@ -334,6 +334,7 @@ def load(path) -> Model:
             svc.pw_class = str(s.get("pw_class", defaults["pw_class"]))
         elif transport == "evpn":
             svc.evi = _int(s.get("evi", defaults["evi"]), f"{where} evi", problems, 1, 65534)
+            svc.pw_class = str(s["pw_class"]) if s.get("pw_class") else None
             ac_ids = s.get("ac_ids", [sid, sid])
             if not (isinstance(ac_ids, list) and len(ac_ids) == 2):
                 problems.append(f"{where}: ac_ids must be two numbers, one per member, e.g. [30011, 30012]")
@@ -482,6 +483,7 @@ def plans(m: Model, only=None) -> dict:
                     rp.cw_classes.append(s.pw_class)
             else:
                 xc.evi, xc.source, xc.target = s.evi, src, tgt
+                xc.pw_class = s.pw_class
             rp.xconnects.append(xc)
     for rp in out.values():
         rp.interfaces.sort(key=lambda i: _iface_key(i.name))

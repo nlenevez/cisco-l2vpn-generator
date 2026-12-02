@@ -189,6 +189,7 @@ def parse(xml_text, router, group, evis=()) -> RouterPlan:
                 xc.evi = int(_t(ev, L + "eviid"))
                 xc.target = int(_t(ev, L + "remote-acid"))
                 xc.source = int(_t(ev, L + "source-acid"))
+                xc.pw_class = _t(ev, L + "class")
             rp.xconnects.append(xc)
     for g in root.iter(L + "bridge-domain-group"):
         if _t(g, L + "name") != group:

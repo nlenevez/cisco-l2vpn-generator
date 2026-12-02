@@ -74,6 +74,8 @@ def render_cli(rp: RouterPlan, prune=(), as_found=False, drop_evis=()) -> str:
             else:
                 out.append(f"   description {x.description}")
                 out.append(f"   neighbor evpn evi {x.evi} target {x.target} source {x.source}")
+                if x.pw_class:
+                    out.append(f"    pw-class {x.pw_class}")
                 out.append("   !")
             out.append("  !")
         out.append(" !")
@@ -172,6 +174,7 @@ def _evpn_xml(x):
             f"                  <eviid>{x.evi}</eviid>",
             f"                  <remote-acid>{x.target}</remote-acid>",
             f"                  <source-acid>{x.source}</source-acid>",
+            *([f"                  <class>{_e(x.pw_class)}</class>"] if x.pw_class else []),
             "                </pseudowire-evpn>",
             "              </pseudowire-evpns>"]
 

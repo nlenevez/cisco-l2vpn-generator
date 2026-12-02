@@ -97,6 +97,8 @@ circuits:
   #   mtu: 9000              # per circuit; per member also works ({..., mtu: 9000})
   #   evi: 200               # EVPN instance other than the default (point-to-point)
   #   ac_ids: [30011, 30012] # EVPN AC IDs per member if they must differ from the id
+  #   pw_class: PIN-VIA-P3   # pin to an SR-TE policy (pw-class built by hand on both
+  #                          # PEs; see templates/sr-te-examples.txt)
   #   name: CUST-G-P2P       # name instead of L2-3001 / the reference
   # 3002:
   #   description: Two-port ELAN

@@ -68,7 +68,7 @@ def _prepare(m, rp, a, log):
     """Preflight, compute prune list, load + validate candidate."""
     caps = device.capabilities(m)
     problems = device.preflight(caps, rp)
-    used = {x.pw_class for x in rp.xconnects if x.transport == "ldp"} - set(rp.cw_classes)
+    used = {x.pw_class for x in rp.xconnects if x.pw_class} - set(rp.cw_classes)
     if used:
         have = _pw_classes(m)
         for pc in sorted(used - have):

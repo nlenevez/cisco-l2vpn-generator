@@ -76,6 +76,9 @@ an ELAN's EVI up to 65534.
 
 Interface descriptions are `<circuit name> - <description> [xr-l2vpn]`.
 
+`pw_class:` on an EVPN circuit names a hand-built pw-class, e.g. one that pins
+it to an SR-TE policy ([templates/sr-te-examples.txt](templates/sr-te-examples.txt)).
+
 `propagate_remote_status: true` under `defaults:` (or per circuit) adds
 `propagate remote-status` to port-mode members of point-to-point circuits. See
 [examples/circuits.yml](examples/circuits.yml) for all options.
@@ -124,6 +127,8 @@ plus MPLS LDP (for `ldp`) and BGP `address-family l2vpn evpn` (for `evpn` and
 `elan`) between the PEs. [templates/pe-baseline.txt](templates/pe-baseline.txt)
 is a generic template for this plumbing (loopback, IS-IS, LDP, BGP, NETCONF,
 fast reroute).
+[templates/sr-te-examples.txt](templates/sr-te-examples.txt) has worked SR-MPLS
+and SR-TE examples for steering EVPN circuits.
 
 ## Tested
 

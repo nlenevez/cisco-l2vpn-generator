@@ -1,0 +1,194 @@
+! SR-MPLS and SR-TE for EVPN circuits: worked examples (IOS-XR)
+!
+! Three PEs: PE1 10.0.0.1, PE2 10.0.0.2, PE3 10.0.0.3 (loopbacks), IS-IS + LDP
+! core as in pe-baseline.txt. Every block below is copied from 'show
+! running-config' on IOS-XR 26.3.1 (XRd lab, 2026-12-02), and the control
+! plane was checked. XRd does not forward L2VPN traffic, so the data path was
+! NOT tested. Verify on a Cisco 8000 before production use.
+!
+! Contents
+!   1. SR-MPLS transport (every PE and P router)
+!   2. Pin one EVPN point-to-point circuit to an explicit path
+!   3. Steer a whole EVI (point-to-point or ELAN) by colour
+!   4. What to check
+!   5. Caveats
+!
+! ===========================================================================
+! 1. SR-MPLS transport (every PE and P router)
+! ===========================================================================
+! Adds segment routing next to LDP. LDP keeps carrying the circuits until a
+! circuit is steered onto an SR-TE policy (sections 2 and 3).
+! The prefix-sid index must be unique per router; with global-block 16000-23999,
+! index 1 becomes label 16001 on every router.
+! 'distribute link-state' feeds the IS-IS topology to SR-TE. Without it,
+! dynamic and on-demand policies stay operationally down (seen in the lab).
+!
+segment-routing
+ global-block 16000 23999
+!
+router isis 1
+ distribute link-state
+ address-family ipv4 unicast
+  segment-routing mpls
+ !
+ interface Loopback0
+  address-family ipv4 unicast
+   prefix-sid index 1
+  !
+ !
+!
+! Check:  show isis segment-routing label table
+!         show mpls forwarding labels 16002
+!
+! ===========================================================================
+! 2. Pin one EVPN point-to-point circuit to an explicit path
+! ===========================================================================
+! Circuit L2-201 runs PE2 <-> PE3. Normally PE2 sends it straight to PE3.
+! This pins PE2 -> PE3 via PE1. Configure the reverse (PE3 -> PE2) on PE3 the
+! same way, or the return traffic takes the shortest path.
+!
+! On PE2. A segment list is a list of labels: here the prefix SIDs of PE1
+! (16001) then PE3 (16003). 'index N mpls adjacency <address>' pins a link
+! instead of a node.
+segment-routing
+ traffic-eng
+  segment-list PE2-VIA-PE1
+   index 10 mpls label 16001
+   index 20 mpls label 16003
+  !
+  policy PE2-TO-PE3-VIA-PE1
+   color 100 end-point ipv4 10.0.0.3
+   candidate-paths
+    preference 100
+     explicit segment-list PE2-VIA-PE1
+     !
+    !
+   !
+  !
+ !
+!
+! The policy is referred to by the name XR generates from colour and end-point:
+! srte_c_<color>_ep_<end-point>, not by the name configured above.
+l2vpn
+ pw-class PIN-VIA-PE1
+  encapsulation mpls
+   preferred-path sr-te policy srte_c_100_ep_10.0.0.3
+  !
+ !
+ xconnect group XR-L2VPN
+  p2p L2-201
+   neighbor evpn evi 100 target 201 source 201
+    pw-class PIN-VIA-PE1
+   !
+  !
+ !
+!
+! Fallback is on by default: if the policy goes down, the circuit takes the
+! normal path. 'preferred-path sr-te policy <name> fallback disable' makes the
+! circuit go down instead.
+!
+! With xr-l2vpn: build the segment list, policy and pw-class by hand on each
+! PE (same pw-class name on both ends, each pointing at its own policy), then
+! name the pw-class on the circuit; the tool renders the 'pw-class' line and
+! stage refuses if the pw-class is missing on a PE:
+!
+!   201:
+!     description: EVPN p2p pinned via PE1
+!     pw_class: PIN-VIA-PE1
+!     members:
+!       - pe2 Gi0/0/0/2.201
+!       - pe3 Gi0/0/0/2.201
+!
+! Tested in the lab both ways (PE2->PE3 and PE3->PE2 via PE1): 'show l2vpn
+! xconnect detail' showed the preferred path active on both PEs. A pw-class
+! added by hand without the YAML line shows in stage as a removal.
+!
+! Check:  show segment-routing traffic-eng policy color 100
+!         show l2vpn xconnect group XR-L2VPN xc-name L2-201 detail
+!           -> "Preferred path Active : SR TE srte_c_100_ep_10.0.0.3 ...
+!               Statically configured, fallback enabled"
+!
+! ===========================================================================
+! 3. Steer a whole EVI (point-to-point or ELAN) by colour
+! ===========================================================================
+! The PE that ADVERTISES the EVI's routes attaches a colour; every PE that
+! RECEIVES them sends that EVI's traffic over an SR-TE policy built on demand
+! for that colour. One colour = one kind of path (e.g. "low latency", "avoid
+! link X").
+!
+! On PE3 (advertising EVI 1100 with colour 200). The final 'pass' matters: an
+! export policy drops every route it does not pass, so without it PE3 would
+! stop advertising its MAC routes.
+extcommunity-set opaque COLOR-200
+  200
+end-set
+!
+route-policy EVPN-COLOR-200
+  if evpn-route-type is 1 or evpn-route-type is 3 then
+    set extcommunity color COLOR-200
+  endif
+  pass
+end-policy
+!
+evpn
+ evi 1100
+  bgp
+   route-policy export EVPN-COLOR-200
+  !
+  advertise-mac
+  !
+ !
+!
+! On PE1 (and every other PE that should steer colour 200): build a policy to
+! any PE advertising colour 200, here simply on the IGP shortest path. Add
+! constraints for a real path choice, e.g. affinity (link colours) or a TE
+! metric.
+segment-routing
+ traffic-eng
+  on-demand color 200
+   dynamic
+    metric
+     type igp
+    !
+   !
+  !
+ !
+!
+! xr-l2vpn merges its own lines into an EVI, so the 'bgp route-policy export'
+! lines added by hand stay in place.
+!
+! Check on PE1:
+!   show bgp l2vpn evpn rd 10.0.0.3:1100          (routes carry Color:200)
+!   show segment-routing traffic-eng policy color 200
+!     -> srte_c_200_ep_10.0.0.3, Operational: up, Dynamic (valid)
+!   show evpn evi vpn-id 1100 inclusive-multicast detail
+!     -> "10.0.0.3   SR-TE BSID 24011"   (BUM to PE3 uses the policy)
+!     -> "10.0.0.2   SR-TE N/A"          (PE2 did not colour its routes)
+!
+! ===========================================================================
+! 4. What to check after any change
+! ===========================================================================
+!   show segment-routing traffic-eng policy            all policies, state, path
+!   show segment-routing traffic-eng policy color <c>  one colour
+!   show l2vpn xconnect detail                         preferred path per circuit
+!   show evpn evi vpn-id <evi> inclusive-multicast detail
+!   show mpls forwarding labels <binding SID>          what the policy forwards on
+!
+! ===========================================================================
+! 5. Caveats
+! ===========================================================================
+! - ELAN unicast is NOT steered when the members are single-homed. Colouring
+!   works on route types 1 and 3. A single-homed member advertises no type 1
+!   route (the lab shows only type 3), and Cisco's example shows type 2 (MAC)
+!   colouring as unsupported. So broadcast/unknown/multicast follows the policy
+!   while known unicast takes the normal path. Inferred from the routes present;
+!   not forwarding-tested.
+! - Point-to-point pinning (section 2) does not have this problem: the
+!   preferred path covers all of the circuit's traffic.
+! - Cisco 8000 documentation conflicts: the 8000 SR guide (26.1.x/26.2.x) lists
+!   "SR-TE ODN/AS for 6PE and EVPN" as not supported, while the 8000 EVPN guide
+!   (26.3.1) documents section 3. Confirm with Cisco before relying on colour
+!   steering on the 8011-32Y8L2H2FH.
+! - Put only 'preferred-path' in a pw-class used for EVPN point-to-point. An
+!   earlier XRv9000 lab rejected 'control-word' in a pw-class on an EVPN
+!   circuit.
