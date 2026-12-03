@@ -12,6 +12,15 @@ Q = {k: "{%s}" % v for k, v in NS.items()}
 
 def connect(router, username, password=None, key_filename=None, timeout=60):
     from ncclient import manager
+    from ncclient.transport.errors import AuthenticationError
+    try:
+        return _connect(manager, router, username, password, key_filename, timeout)
+    except AuthenticationError:
+        raise SystemExit(f"[{router.name}] NETCONF login failed for user {username!r} at "
+                         f"{router.host}:{router.port} (check --username / --password)")
+
+
+def _connect(manager, router, username, password, key_filename, timeout):
     return manager.connect(
         host=router.host, port=router.port, username=username, password=password,
         key_filename=key_filename, hostkey_verify=False, allow_agent=bool(key_filename),

@@ -97,8 +97,10 @@ xr-l2vpn rollback                 # undo pending change, or restore last snapsho
 xr-l2vpn status
 ```
 
-Credentials: `--username` (or `XR_USERNAME`), password prompt or `XR_PASSWORD`,
-or `--key`. Local state is kept in `./state`.
+Credentials on every device command: `-u/--username` (or `XR_USERNAME`), and the
+password from `-p/--password`, `--password-file FILE`, `XR_PASSWORD` or a
+prompt, in that order (`--password` shows in shell history and `ps`). `--key`
+uses an SSH key instead. Local state is kept in `./state`.
 
 ## Behaviour
 

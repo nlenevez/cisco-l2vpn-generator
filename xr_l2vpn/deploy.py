@@ -19,10 +19,18 @@ PW_CLASS_FILTER = ("subtree", f'<l2vpn xmlns="{NS["l2vpn"]}"><database><pseudowi
 
 
 def _creds(a):
-    pw = None
-    if not a.key:
-        pw = os.environ.get("XR_PASSWORD") or getpass.getpass(f"NETCONF password for {a.username}: ")
-    return pw
+    """Password from --password, --password-file, XR_PASSWORD, or a prompt (in that order)."""
+    if a.key:
+        return None
+    if a.password:
+        return a.password
+    if a.password_file:
+        if os.stat(a.password_file).st_mode & 0o077:
+            print(f"warning: {a.password_file} is readable by other users (chmod 600 it)",
+                  file=sys.stderr)
+        with open(a.password_file) as f:
+            return f.readline().rstrip("\r\n")
+    return os.environ.get("XR_PASSWORD") or getpass.getpass(f"NETCONF password for {a.username}: ")
 
 
 def _state(a, name, default):
@@ -462,7 +470,12 @@ def cmd_status(a):
 
 def add_commands(sub):
     def common(s):
-        s.add_argument("--username", default=os.environ.get("XR_USERNAME", os.environ.get("USER")))
+        s.add_argument("-u", "--username", default=os.environ.get("XR_USERNAME", os.environ.get("USER")),
+                       help="NETCONF username (default: $XR_USERNAME, else your login name)")
+        s.add_argument("-p", "--password",
+                       help="NETCONF password (visible in shell history and ps; "
+                            "prefer --password-file, XR_PASSWORD or the prompt)")
+        s.add_argument("--password-file", help="read the NETCONF password from the first line of a file")
         s.add_argument("--key", help="SSH private key for NETCONF instead of a password")
         s.add_argument("--router", action="append", help="limit to router(s)")
         s.add_argument("--state", default="state", help="local state directory (default ./state)")
