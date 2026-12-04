@@ -1,6 +1,7 @@
 """Device verbs (NETCONF only): stage, apply, commit, rollback, status."""
 from __future__ import annotations
 
+import argparse
 import difflib
 import getpass
 import json
@@ -85,7 +86,7 @@ def _prepare(m, rp, a, log):
     if problems:
         raise SystemExit(f"[{rp.router.name}] preflight failed:\n  - " + "\n  - ".join(problems))
     desired = {i.name for i in rp.interfaces}
-    prune = sorted(device.managed_interface_names(m) - desired) if a.prune else []
+    prune = sorted(device.managed_interface_names(m) - desired) if not a.keep_interfaces else []
     scope = device.scoped_filter(desired | set(prune), rp.group, rp.cw_classes)
     current_xml = device.get_xml(m, "running", scope)
     current = device.parse(current_xml, rp.router, rp.group, rp.evis)
@@ -123,9 +124,26 @@ def _show_unmanaged(name, unmanaged):
     print("  Move them off these ports, or pass --remove-unmanaged to apply to accept it.")
 
 
+def _missing_routers(a, plans):
+    """Routers this state directory has applied to that the YAML no longer lists."""
+    known = {}
+    for n, h in _state(a, "history.json", {}).items():
+        if h:
+            known[h[-1].get("host")] = n
+    for n, d in _state(a, "pending.json", {}).items():
+        known[d.get("host")] = n
+    listed = {rp.router.host for rp in plans.values()}
+    return sorted((n, h) for h, n in known.items() if h and h not in listed)
+
+
 def cmd_stage(a):
     m_ = model.load(a.yaml)
     plans = model.plans(m_)
+    if not a.router:
+        for n, host in _missing_routers(a, plans):
+            print(f"WARNING: {n} ({host}) was changed by an earlier apply but is not in "
+                  f"{a.yaml}. Its circuits are left as they are. To remove them, list it under "
+                  f"routers: with no circuits and stage/apply again.")
     pw = _creds(a)
     staged = {}
     changed = 0
@@ -485,12 +503,14 @@ def add_commands(sub):
         s.add_argument("--state", default="state", help="local state directory (default ./state)")
     s = sub.add_parser("stage", help="load candidate, show CLI diff, discard (no change)")
     common(s)
-    s.add_argument("--prune", action="store_true",
-                   help="also remove managed interfaces that are no longer in the YAML")
+    s.add_argument("--keep-interfaces", action="store_true",
+                   help="leave the interfaces of removed circuits configured (default: remove them)")
+    s.add_argument("--prune", action="store_true", help=argparse.SUPPRESS)   # now the default
     s.set_defaults(func=cmd_stage)
     s = sub.add_parser("apply", help="push what stage showed, as a confirmed commit")
     common(s)
-    s.add_argument("--prune", action="store_true", help="must match the stage run")
+    s.add_argument("--keep-interfaces", action="store_true", help="must match the stage run")
+    s.add_argument("--prune", action="store_true", help=argparse.SUPPRESS)   # now the default
     s.add_argument("--confirm-timeout", type=int, default=600,
                    help="seconds before an unconfirmed change rolls back (default 600)")
     s.add_argument("--force", action="store_true", help="push even routers stage found unchanged")

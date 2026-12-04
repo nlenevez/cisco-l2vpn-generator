@@ -114,7 +114,10 @@ uses an SSH key instead. Local state is kept in `./state`.
   EVPN circuits use no pw-class.
 - `apply` only pushes what `stage` showed (checksum), reads the candidate back
   before committing, and is all-or-nothing across routers.
-- Interfaces of removed circuits are deleted only with `--prune`.
+- A circuit removed from the YAML is removed completely, interfaces included
+  (`--keep-interfaces` leaves the interfaces). Only routers listed in the YAML
+  are touched; stage warns about routers changed by an earlier apply that the
+  YAML no longer lists (list one with no circuits to clear it).
 - `rollback` with nothing pending restores the routers changed by the last
   `apply`.
 
