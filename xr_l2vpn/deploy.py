@@ -90,6 +90,10 @@ def _prepare(m, rp, a, log):
     current_xml = device.get_xml(m, "running", scope)
     current = device.parse(current_xml, rp.router, rp.group, rp.evis)
     unmanaged = device.unmanaged_leaves(current_xml)
+    parents = {i.parent for i in rp.interfaces if i.tags} - desired
+    for port in device.shut_ports(m, parents):
+        log(f"  WARNING [{rp.router.name}]: parent port {port} is shut down; circuits on it "
+            f"stay down until it is brought up (xr-l2vpn does not manage parent ports)")
     drop_evis = sorted(set(current.evis) - set(rp.evis))
     xml = render_xml(rp, prune=prune, drop_evis=drop_evis)
     m.edit_config(target="candidate", config=xml,

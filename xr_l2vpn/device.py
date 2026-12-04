@@ -80,6 +80,19 @@ def scoped_filter(interface_names, group, pw_classes=()):
     return f'<filter type="subtree">{ifs}{grp}</filter>'
 
 
+def shut_ports(m, names):
+    """Which of these interfaces are configured 'shutdown' (read only)."""
+    if not names:
+        return []
+    flt = ("subtree", f'<interface-configurations xmlns="{NS["ifmgr"]}">' + "".join(
+        f"<interface-configuration><active>act</active><interface-name>{n}</interface-name>"
+        f"<shutdown/></interface-configuration>" for n in sorted(names)) + "</interface-configurations>")
+    root = ET.fromstring(get_xml(m, "running", flt))
+    I = Q["ifmgr"]
+    return sorted(ic.findtext(I + "interface-name") for ic in root.iter(I + "interface-configuration")
+                  if ic.find(I + "shutdown") is not None)
+
+
 def get_xml(m, source, flt):
     return m.get_config(source=source, filter=flt).data_xml
 
@@ -99,7 +112,7 @@ def managed_interface_names(m, source="running"):
 
 
 _OWNED = {"active", "interface-name", "description", "interface-mode-non-physical",
-          "mtus", "ethernet-service"}
+          "mtus", "ethernet-service", "shutdown"}
 _OWNED_L2 = {"enabled", "propagate-remote-status", "pac"}
 
 
@@ -174,6 +187,7 @@ def parse(xml_text, router, group, evis=()) -> RouterPlan:
             policy_in=pol.get("input"), policy_out=pol.get("output"),
             propagate_remote_status=(l2 is not None and l2.find(E + "propagate-remote-status") is not None))
         iface._rewrite = rw                                   # for drift checks
+        iface.shutdown = ic.find(I + "shutdown") is not None
         iface._l2 = (ic.find(I + "interface-mode-non-physical") is not None) or \
                     (l2 is not None and l2.find(L + "enabled") is not None)
         rp.interfaces.append(iface)

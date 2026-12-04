@@ -419,6 +419,7 @@ class Iface:
     policy_in: Optional[str]
     policy_out: Optional[str]
     propagate_remote_status: bool
+    shutdown: bool = False      # only ever read from a device; the plan brings ports up
 
 
 @dataclass

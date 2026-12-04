@@ -30,6 +30,8 @@ def render_cli(rp: RouterPlan, prune=(), as_found=False, drop_evis=()) -> str:
             out.append(f" rewrite ingress tag pop {i.tags} symmetric")
             if i.mtu:
                 out.append(f" mtu {i.mtu}")
+            if i.shutdown:              # XR order: after mtu
+                out.append(" shutdown")
             if i.policy_in:
                 out.append(f" service-policy input {i.policy_in}")
             if i.policy_out:
@@ -40,6 +42,8 @@ def render_cli(rp: RouterPlan, prune=(), as_found=False, drop_evis=()) -> str:
             out.append(f" description {i.description}")
             if i.mtu:
                 out.append(f" mtu {i.mtu}")
+            if i.shutdown:              # XR order: after mtu
+                out.append(" shutdown")
             out.append(" l2transport")
             if i.policy_in:
                 out.append(f"  service-policy input {i.policy_in}")

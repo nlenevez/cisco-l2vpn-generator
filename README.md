@@ -108,6 +108,8 @@ uses an SSH key instead. Local state is kept in `./state`.
   `[xr-l2vpn]` in their description; all are replaced as a whole. ELAN EVIs are
   merged, and deleted only when the tool's own bridge domain stops using them. Other configuration on those
   interfaces is listed by `stage` and `apply` refuses unless `--remove-unmanaged`.
+  A `shutdown` on them is not "other": the stage diff shows `- shutdown` and the
+  port is brought up. Stage warns when a sub-interface member's parent port is shut.
 - Creates `pw-class CW` with `control-word` on routers with LDP circuits.
   EVPN circuits use no pw-class.
 - `apply` only pushes what `stage` showed (checksum), reads the candidate back
