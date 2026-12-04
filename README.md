@@ -116,6 +116,8 @@ uses an SSH key instead. Local state is kept in `./state`.
   EVPN circuits use no pw-class.
 - `apply` only pushes what `stage` showed (checksum), reads the candidate back
   before committing, and is all-or-nothing across routers.
+- Ports with no optic are handled: IOS-XR keeps their config as
+  `interface preconfigure`, and it is read, updated and pruned like any other.
 - A circuit removed from the YAML is removed completely, interfaces included
   (`--keep-interfaces` leaves the interfaces). Only routers listed in the YAML
   are touched; stage warns about routers changed by an earlier apply that the

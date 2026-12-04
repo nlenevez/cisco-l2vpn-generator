@@ -66,7 +66,7 @@ def scoped_filter(interface_names, group, pw_classes=()):
         ifs = f'<interface-configurations xmlns="{NS["ifmgr"]}"/>'
     elif interface_names:
         ifs = f'<interface-configurations xmlns="{NS["ifmgr"]}">' + "".join(
-            f"<interface-configuration><active>act</active>"
+            f"<interface-configuration>"
             f"<interface-name>{n}</interface-name></interface-configuration>"
             for n in sorted(interface_names)) + "</interface-configurations>"
     pwc = ("<pseudowire-classes>" + "".join(
@@ -85,7 +85,7 @@ def shut_ports(m, names):
     if not names:
         return []
     flt = ("subtree", f'<interface-configurations xmlns="{NS["ifmgr"]}">' + "".join(
-        f"<interface-configuration><active>act</active><interface-name>{n}</interface-name>"
+        f"<interface-configuration><interface-name>{n}</interface-name>"
         f"<shutdown/></interface-configuration>" for n in sorted(names)) + "</interface-configurations>")
     root = ET.fromstring(get_xml(m, "running", flt))
     I = Q["ifmgr"]
@@ -100,7 +100,7 @@ def get_xml(m, source, flt):
 def managed_interface_names(m, source="running", tag=MANAGED_TAG):
     """Every interface whose description carries MANAGED_TAG (for --prune)."""
     flt = ("subtree", f'<interface-configurations xmlns="{NS["ifmgr"]}">'
-           f"<interface-configuration><active>act</active><interface-name/>"
+           f"<interface-configuration><interface-name/>"
            f"<description/></interface-configuration></interface-configurations>")
     root = ET.fromstring(get_xml(m, source, flt))
     out = set()
@@ -190,7 +190,12 @@ def parse(xml_text, router, group, evis=()) -> RouterPlan:
         iface.shutdown = ic.find(I + "shutdown") is not None
         iface._l2 = (ic.find(I + "interface-mode-non-physical") is not None) or \
                     (l2 is not None and l2.find(L + "enabled") is not None)
-        rp.interfaces.append(iface)
+        iface.active = _t(ic, I + "active") or "act"
+        same = next((x for x in rp.interfaces if x.name == name), None)
+        if same is None:
+            rp.interfaces.append(iface)
+        elif same.active == "pre" and iface.active == "act":   # both forms: the active one counts
+            rp.interfaces[rp.interfaces.index(same)] = iface
     for pc in root.iter(L + "pseudowire-class"):
         if _t(pc, f"{L}mpls-encapsulation/{L}control-word") == "enable":
             rp.cw_classes.append(_t(pc, L + "name"))

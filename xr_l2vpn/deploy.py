@@ -95,8 +95,10 @@ def _prepare(m, rp, a, log):
     for port in device.shut_ports(m, parents):
         log(f"  WARNING [{rp.router.name}]: parent port {port} is shut down; circuits on it "
             f"stay down until it is brought up (xr-l2vpn does not manage parent ports)")
-    drop_evis = sorted(set(current.evis) - set(rp.evis))
-    xml = render_xml(rp, prune=prune, drop_evis=drop_evis)
+    drop = {"drop_evis": sorted(set(current.evis) - set(rp.evis)),
+            "pre": sorted(i.name for i in current.interfaces
+                          if getattr(i, "active", "act") == "pre" and i.name in desired)}
+    xml = render_xml(rp, prune=prune, **drop)
     m.edit_config(target="candidate", config=xml,
                   **({"error_option": "rollback-on-error"} if caps["rollback_on_error"] else {}))
     if caps["validate"]:
@@ -109,8 +111,9 @@ def _prepare(m, rp, a, log):
         m.discard_changes()
         raise SystemExit(f"[{rp.router.name}] the device's candidate does not match the plan "
                          f"(model/YANG drift) - discarded. Difference:\n" + "\n".join(mismatch))
-    return (render_cli(current, as_found=True), render_cli(rp, prune=prune, drop_evis=drop_evis),
-            xml, prune, caps, unmanaged, drop_evis)
+    return (render_cli(current, as_found=True),
+            render_cli(rp, prune=prune, as_found=not current.xconnects, **drop),
+            xml, prune, caps, unmanaged, drop)
 
 
 def _show_unmanaged(name, unmanaged):
@@ -150,7 +153,7 @@ def cmd_stage(a):
     for name in _routers(a, plans):
         rp = plans[name]
         with device.connect(rp.router, a.username, pw, a.key) as m:
-            cur, des, xml, prune, _, unmanaged, drop_evis = _prepare(m, rp, a, print)
+            cur, des, xml, prune, _, unmanaged, drop = _prepare(m, rp, a, print)
             m.discard_changes()
         diff = cli_diff(cur, des, name)
         print(f"\n===== {name} ({rp.router.host}) =====")
@@ -163,7 +166,7 @@ def cmd_stage(a):
         if prune:
             print(f"  prune: {', '.join(prune)}")
         staged[name] = {"sha256": _sha(xml), "changed": bool(diff or unmanaged), "prune": prune,
-                        "drop_evis": drop_evis,
+                        "drop": drop,
                         "unmanaged": unmanaged,
                         "yaml": os.path.abspath(a.yaml), "at": int(time.time())}
     _save(a, "staged.json", staged)
@@ -265,8 +268,8 @@ def cmd_apply(a):
         rp = plans[name]
         st = staged.get(name)
         prune = st["prune"] if st else []
-        drop = st.get("drop_evis", []) if st else []
-        if not st or st["sha256"] != _sha(render_xml(rp, prune=prune, drop_evis=drop)):
+        drop = st.get("drop", {}) if st else {}
+        if not st or st["sha256"] != _sha(render_xml(rp, prune=prune, **drop)):
             raise SystemExit(f"[{name}] the YAML has changed since `stage` (or it was never "
                              f"staged). Run `xr-l2vpn stage` again and review the diff.")
         if not st["changed"] and not a.force:
@@ -284,7 +287,7 @@ def cmd_apply(a):
                 _show_unmanaged(name, unmanaged)
                 raise SystemExit(f"[{name}] refusing: the push would remove configuration "
                                  f"xr-l2vpn does not manage (listed above)")
-            return _snapshot(m, a, name, rp, prune, drop), caps
+            return _snapshot(m, a, name, rp, prune, drop.get("drop_evis", ())), caps
         items.append((name, rp, build))
     if not items:
         print("nothing to apply")
@@ -336,9 +339,10 @@ def _restore_xml(snap):
             el.set(NC + "operation", "replace")
             ics.append(el)
         else:
-            el = ET.SubElement(ics, I + "interface-configuration", {NC + "operation": "delete"})
-            ET.SubElement(el, I + "active").text = "act"
-            ET.SubElement(el, I + "interface-name").text = name
+            for active in ("act", "pre"):
+                el = ET.SubElement(ics, I + "interface-configuration", {NC + "operation": "remove"})
+                ET.SubElement(el, I + "active").text = active
+                ET.SubElement(el, I + "interface-name").text = name
     l2 = ET.SubElement(ET.SubElement(ET.SubElement(cfg, L + "l2vpn"), L + "database"), L + "xconnect-groups")
     grp = next((g for g in root.iter(L + "xconnect-group") if g.findtext(L + "name") == snap["group"]), None)
     if grp is not None:

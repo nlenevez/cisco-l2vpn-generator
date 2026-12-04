@@ -17,7 +17,7 @@ REQUIRED_MODULES = ("Cisco-IOS-XR-ifmgr-cfg", "Cisco-IOS-XR-l2-eth-infra-cfg",
 OPTIONAL_MODULES = {"qos": "Cisco-IOS-XR-qos-ma-cfg"}
 
 
-def render_cli(rp: RouterPlan, prune=(), as_found=False, drop_evis=()) -> str:
+def render_cli(rp: RouterPlan, prune=(), as_found=False, drop_evis=(), pre=()) -> str:
     out = [f"! xr-l2vpn: {rp.router.name} ({rp.router.loopback})"]
     for i in rp.interfaces:
         if i.tags:
@@ -114,9 +114,9 @@ def _qos(i, ind):
     return x
 
 
-def _iface_xml(i):
+def _iface_xml(i, active="act"):
     x = ["    <interface-configuration nc:operation=\"replace\">",
-         "      <active>act</active>",
+         f"      <active>{active}</active>",
          f"      <interface-name>{_e(i.name)}</interface-name>",
          f"      <description>{_e(i.description)}</description>"]
     if i.tags:
@@ -186,17 +186,18 @@ def _evpn_xml(x):
 EVPN_XML = _evpn_xml
 
 
-def render_xml(rp: RouterPlan, prune=(), drop_evis=()) -> str:
+def render_xml(rp: RouterPlan, prune=(), drop_evis=(), pre=()) -> str:
     """edit-config <config> for one router."""
     x = [f'<config xmlns:nc="{NS["nc"]}">',
          f'  <interface-configurations xmlns="{NS["ifmgr"]}">']
     for i in rp.interfaces:
-        x += _iface_xml(i)
+        x += _iface_xml(i, "pre" if i.name in pre else "act")
     for name in prune:
-        x += ['    <interface-configuration nc:operation="delete">',
-              "      <active>act</active>",
-              f"      <interface-name>{_e(name)}</interface-name>",
-              "    </interface-configuration>"]
+        for active in ("act", "pre"):     # 'pre' = preconfigured: the port isn't present
+            x += ['    <interface-configuration nc:operation="remove">',
+                  f"      <active>{active}</active>",
+                  f"      <interface-name>{_e(name)}</interface-name>",
+                  "    </interface-configuration>"]
     x += ["  </interface-configurations>",
           f'  <l2vpn xmlns="{NS["l2vpn"]}">', "    <database>"]
     if rp.cw_classes:
