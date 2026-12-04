@@ -109,6 +109,7 @@ class Model:
     xconnect_group: str
     path: str = ""
     cw_class: str = "CW"      # default pw-class; xr-l2vpn creates it with control-word
+    tag: str = MANAGED_TAG    # ends every description the tool writes; marks what it owns
 
 
 ABBREV = [("FourHundredGigE", "FH"), ("TwoHundredGigE", "TH"), ("HundredGigE", "Hu"),
@@ -125,6 +126,7 @@ RENAMED = {"a": "members", "b": "members", "src": "members", "dst": "members",
            "host": "mgmt", "services": "circuits"}
 ROUTER_KEYS = {"loopback", "mgmt", "port"}
 BUILTIN = {"transport": "evpn", "xconnect_group": "XR-L2VPN", "pw_class": "CW", "evi": 100,
+           "tag": MANAGED_TAG,
            "propagate_remote_status": False}
 
 
@@ -207,7 +209,12 @@ def load(path) -> Model:
     if bad:
         problems.append(f"defaults: unknown keys {sorted(bad)} "
                         f"(allowed: transport, pw_class, evi, mtu, xconnect_group, "
-                        f"propagate_remote_status)")
+                        f"propagate_remote_status, tag)")
+    tag = defaults["tag"]
+    if not isinstance(tag, str) or len(tag.strip()) < 3 or len(tag) > 40 or "\n" in tag:
+        problems.append(f"defaults.tag {tag!r}: 3-40 characters, e.g. '[xr-l2vpn]'")
+        tag = MANAGED_TAG
+    tag = tag.strip()
     if defaults["transport"] not in ("ldp", "evpn"):
         problems.append("defaults.transport is for two-member circuits: ldp or evpn "
                         "(more than two members are always elan)")
@@ -348,7 +355,7 @@ def load(path) -> Model:
         services.append(svc)
 
     m = Model(routers=routers, services=services, xconnect_group=str(group), path=str(path),
-              cw_class=str(defaults["pw_class"]))
+              cw_class=str(defaults["pw_class"]), tag=tag)
     problems += validate(m)
     if problems:
         raise ModelError(problems)
@@ -452,30 +459,31 @@ class RouterPlan:
     xconnects: list = field(default_factory=list)
     cw_classes: list = field(default_factory=list)   # pw-classes kept with control-word
     bds: list = field(default_factory=list)          # EVPN-ELAN bridge domains
+    tag: str = MANAGED_TAG
     evis: list = field(default_factory=list)         # 'evpn evi N / advertise-mac' for the bds
 
 
 def plans(m: Model, only=None) -> dict:
     """Desired state per router, sorted so renders are deterministic."""
-    out = {name: RouterPlan(r, m.xconnect_group) for name, r in m.routers.items()}
+    out = {name: RouterPlan(r, m.xconnect_group, tag=m.tag) for name, r in m.routers.items()}
     for s in m.services:
         if only is not None and s.id not in only:
             continue
         if s.transport == "elan":
             for ep in s.members:
                 rp = out[ep.router]
-                rp.interfaces.append(_iface(ep, s))
+                rp.interfaces.append(_iface(ep, s, m.tag))
                 bd = next((b for b in rp.bds if b.name == s.name), None)
                 if bd is None:
-                    bd = BD(s.name, f"{s.description} {MANAGED_TAG}", s.id)
+                    bd = BD(s.name, f"{s.description} {m.tag}", s.id)
                     rp.bds.append(bd)
                 bd.interfaces.append(ep.ifname)
             continue
         for ep, other, src, tgt in ((s.a, s.b, s.ac_id_a, s.ac_id_b),
                                     (s.b, s.a, s.ac_id_b, s.ac_id_a)):
             rp = out[ep.router]
-            rp.interfaces.append(_iface(ep, s))
-            xc = XC(name=s.name, description=f"{s.description} {MANAGED_TAG}",
+            rp.interfaces.append(_iface(ep, s, m.tag))
+            xc = XC(name=s.name, description=f"{s.description} {m.tag}",
                     interface=ep.ifname, transport=s.transport)
             if s.transport == "ldp":
                 xc.neighbor = m.routers[other.router].loopback
@@ -496,10 +504,10 @@ def plans(m: Model, only=None) -> dict:
     return out
 
 
-def _iface(ep, s):
+def _iface(ep, s, tag=MANAGED_TAG):
     base = ep.description or f"{s.description}"
     return Iface(name=ep.ifname, parent=ep.interface, tags=ep.tags, outer=ep.outer,
-                 inner=ep.inner_vlan, description=f"{s.name} - {base} {MANAGED_TAG}",
+                 inner=ep.inner_vlan, description=f"{s.name} - {base} {tag}",
                  mtu=ep.l2_mtu, mtu_owner=ep.mtu_owner,
                  policy_in=ep.policy_in, policy_out=ep.policy_out,
                  propagate_remote_status=ep.propagate_remote_status)

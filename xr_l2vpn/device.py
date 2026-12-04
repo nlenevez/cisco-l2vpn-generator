@@ -97,7 +97,7 @@ def get_xml(m, source, flt):
     return m.get_config(source=source, filter=flt).data_xml
 
 
-def managed_interface_names(m, source="running"):
+def managed_interface_names(m, source="running", tag=MANAGED_TAG):
     """Every interface whose description carries MANAGED_TAG (for --prune)."""
     flt = ("subtree", f'<interface-configurations xmlns="{NS["ifmgr"]}">'
            f"<interface-configuration><active>act</active><interface-name/>"
@@ -106,7 +106,7 @@ def managed_interface_names(m, source="running"):
     out = set()
     for ic in root.iter(Q["ifmgr"] + "interface-configuration"):
         d = ic.findtext(Q["ifmgr"] + "description") or ""
-        if d.endswith(MANAGED_TAG):
+        if d.endswith(tag):
             out.add(ic.findtext(Q["ifmgr"] + "interface-name"))
     return out
 

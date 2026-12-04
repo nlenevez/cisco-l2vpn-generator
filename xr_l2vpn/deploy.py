@@ -86,7 +86,7 @@ def _prepare(m, rp, a, log):
     if problems:
         raise SystemExit(f"[{rp.router.name}] preflight failed:\n  - " + "\n  - ".join(problems))
     desired = {i.name for i in rp.interfaces}
-    prune = sorted(device.managed_interface_names(m) - desired) if not a.keep_interfaces else []
+    prune = sorted(device.managed_interface_names(m, tag=rp.tag) - desired) if not a.keep_interfaces else []
     scope = device.scoped_filter(desired | set(prune), rp.group, rp.cw_classes)
     current_xml = device.get_xml(m, "running", scope)
     current = device.parse(current_xml, rp.router, rp.group, rp.evis)

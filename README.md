@@ -74,7 +74,9 @@ EVI `101`) or by a reference such as `TA9302934` with an `id:` number. The id
 must be unique and never change once deployed; EVPN AC IDs go up to 16777215,
 an ELAN's EVI up to 65534.
 
-Interface descriptions are `<circuit name> - <description> [xr-l2vpn]`.
+Interface descriptions are `<circuit name> - <description> [xr-l2vpn]`. The tag
+is `defaults.tag` (3-40 characters); the tool uses it to recognise what it owns,
+so change it only together with the full YAML.
 
 `pw_class:` on an EVPN circuit names a hand-built pw-class, e.g. one that pins
 it to an SR-TE policy ([templates/sr-te-examples.txt](templates/sr-te-examples.txt)).

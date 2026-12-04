@@ -18,6 +18,7 @@ routers:
 # defaults: optional. Values every circuit gets unless it says otherwise.
 # defaults:
 #   transport: evpn       # two-member circuits: evpn (default) or ldp
+#   tag: "[xr-l2vpn]"     # ends every description the tool writes; marks what it owns
 #   evi: 100              # EVPN instance used by evpn circuits
 #   pw_class: CW          # LDP pw-class; xr-l2vpn creates CW with control-word on
 #   mtu: 9000             # payload MTU on the attachment circuits
