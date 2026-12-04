@@ -97,7 +97,9 @@ def _prepare(m, rp, a, log):
             f"stay down until it is brought up (xr-l2vpn does not manage parent ports)")
     drop = {"drop_evis": sorted(set(current.evis) - set(rp.evis)),
             "pre": sorted(i.name for i in current.interfaces
-                          if getattr(i, "active", "act") == "pre" and i.name in desired)}
+                          if getattr(i, "active", "act") == "pre" and i.name in desired),
+            "prune_pre": sorted(i.name for i in current.interfaces
+                                if getattr(i, "active", "act") == "pre" and i.name in prune)}
     xml = render_xml(rp, prune=prune, **drop)
     m.edit_config(target="candidate", config=xml,
                   **({"error_option": "rollback-on-error"} if caps["rollback_on_error"] else {}))

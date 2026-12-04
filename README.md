@@ -119,7 +119,8 @@ uses an SSH key instead. Local state is kept in `./state`.
 - Ports with no optic are handled: IOS-XR keeps their config as
   `interface preconfigure`, and it is read, updated and pruned like any other.
 - A circuit removed from the YAML is removed completely, interfaces included
-  (`--keep-interfaces` leaves the interfaces). Only routers listed in the YAML
+  (`--keep-interfaces` leaves the interfaces). A removed whole-port member is left
+  with just `shutdown`, as delivered. Only routers listed in the YAML
   are touched; stage warns about routers changed by an earlier apply that the
   YAML no longer lists (list one with no circuits to clear it).
 - `rollback` with nothing pending restores the routers changed by the last
